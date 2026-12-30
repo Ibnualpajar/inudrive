@@ -4,7 +4,8 @@ import * as tg from './tg.js';
 const $ = s => document.querySelector(s);
 const MAX_SIZE = 2000 * 1024 * 1024;
 let key, items = [], dirs = [], cwd = '', thumbUrls = new Map(), current = null;
-
+let tab = 'photos', selecting = false, shown = [];
+const selected = new Set();
 const screen = id => document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== id);
 const status = (t = '') => { $('#status').textContent = t; $('#status').hidden = !t; };
 const errText = e => e?.text || e?.message || String(e);
@@ -88,43 +89,124 @@ async function load(msgs) {
 const fmt = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
 const parent = p => p.split('/').slice(0, -1).join('/');
 
-function render() {
-  const q = $('#search').value.toLowerCase();
-  $('#back').hidden = !cwd;
-  $('#where').textContent = cwd || 'TeleDrive';
+const taken = i => i.c || i.d;
+const icon = m => m.startsWith('video/') ? '🎬' : m.startsWith('audio/') ? '🎵' : m.startsWith('image/') ? '🖼️' : '📄';
+function dayLabel(ts) {
+  const d = new Date(ts), now = new Date();
+  const diff = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / 86400000);
+  if (diff === 0) return 'Hari ini';
+  if (diff === 1) return 'Kemarin';
+  return d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+}
+const folderPaths = () => {
   const all = new Set();
-  for (const p of [...dirs.map(d => d.path), ...items.map(i => i.f)]) {
-    const s = p ? p.split('/') : [];
-    s.forEach((_, i) => all.add(s.slice(0, i + 1).join('/')));
+  for (const p of [...dirs.map(d => d.path), ...items.filter(i => !i.x).map(i => i.f)]) {
+    const parts = p ? p.split('/') : [];
+    parts.forEach((_, i) => all.add(parts.slice(0, i + 1).join('/')));
   }
-  const folders = q ? [] : [...all].filter(p => parent(p) === cwd).sort();
-  const files = items.filter(i => q ? i.n.toLowerCase().includes(q) : i.f === cwd).sort((a, b) => b.d - a.d);
+  return [...all].sort();
+};
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function render() {
+  const q = $('#search').value.trim().toLowerCase();
+  const inAlbum = tab === 'albums' && !!cwd;
+  $('#back').hidden = !inAlbum || selecting;
+  $('#where').textContent = selecting ? `${selected.size} dipilih` : inAlbum ? cwd.split('/').pop()
+    : { photos: 'TeleDrive', albums: 'Album', fav: 'Favorit', trash: 'Sampah' }[tab];
+  $('#top-actions').hidden = selecting;
+  $('#sel-cancel').hidden = !selecting;
+  $('#mkdir').hidden = tab !== 'albums';
+  $('#add').hidden = selecting || tab === 'trash';
+  $('#tabs').hidden = selecting;
+  $('#selbar').hidden = !selecting;
+  $('#selbar').dataset.mode = tab === 'trash' ? 'trash' : 'normal';
+  for (const b of $('#selbar').querySelectorAll('button')) b.disabled = !selected.size;
+  for (const b of $('#tabs').children) b.classList.toggle('on', b.dataset.tab === tab);
+
   const grid = $('#grid');
   grid.replaceChildren();
-  for (const p of folders) {
-    const el = tile('📁', p.split('/').pop());
-    el.classList.add('folder');
-    el.onclick = () => { cwd = p; render(); };
-    grid.append(el);
-  }
   observer.disconnect();
-  for (const it of files) {
-    const el = tile(it.m.startsWith('video/') ? '🎬' : it.m.startsWith('audio/') ? '🎵' : it.m.startsWith('image/') ? '🖼️' : '📄', it.n);
-    el.onclick = () => view(it);
-    el.item = it;
-    if (it.t) thumbUrls.has(it.id) ? paint(el, thumbUrls.get(it.id)) : observer.observe(el);
-    grid.append(el);
+
+  const albums = tab === 'albums' && !q ? folderPaths().filter(p => parent(p) === cwd) : [];
+  if (!selecting) for (const p of albums) {
+    const card = el('button', 'album');
+    const inside = items.filter(i => !i.x && (i.f === p || i.f.startsWith(p + '/'))).sort((a, b) => taken(b) - taken(a));
+    const cover = el('div', 'cover tile');
+    cover.append(el('span', '', '📁'));
+    cover.item = inside.find(i => i.t);
+    if (cover.item) thumbUrls.has(cover.item.id) ? paint(cover, thumbUrls.get(cover.item.id)) : observer.observe(cover);
+    card.append(cover, el('b', '', p.split('/').pop()), el('small', '', `${inside.length} item`));
+    card.onclick = () => { cwd = p; render(); };
+    grid.append(card);
   }
-  $('#empty').hidden = folders.length + files.length > 0;
+
+  shown = items.filter(i => tab === 'trash' ? i.x : !i.x)
+    .filter(i => tab !== 'fav' || i.v)
+    .filter(i => q ? i.n.toLowerCase().includes(q) || i.f.toLowerCase().includes(q) : tab !== 'albums' || (cwd && i.f === cwd))
+    .sort((a, b) => taken(b) - taken(a));
+
+  let day = '', group = [];
+  for (const it of shown) {
+    const label = dayLabel(taken(it));
+    if (label !== day) {
+      day = label;
+      const members = group = [];
+      const head = el('button', 'day', label);
+      head.onclick = () => {
+        const all = members.every(i => selected.has(i.id));
+        members.forEach(i => all ? selected.delete(i.id) : selected.add(i.id));
+        selecting = true; render();
+      };
+      head.dataset.check = selecting ? '○' : '';
+      head.members = members;
+      grid.append(head);
+    }
+    group.push(it);
+    const t = tile(icon(it.m), it.n);
+    t.item = it;
+    if (selected.has(it.id)) t.classList.add('sel');
+    if (it.v) t.classList.add('fav');
+    if (it.m.startsWith('video/')) t.classList.add('video');
+    pressable(t, it);
+    if (it.t) thumbUrls.has(it.id) ? paint(t, thumbUrls.get(it.id)) : observer.observe(t);
+    grid.append(t);
+  }
+  for (const h of grid.querySelectorAll('.day'))
+    if (selecting && h.members.every(i => selected.has(i.id))) h.dataset.check = '✓';
+  grid.classList.toggle('selecting', selecting);
+  $('#empty').hidden = shown.length + albums.length > 0;
+  $('#empty').textContent = tab === 'trash' ? 'Sampah kosong.' : tab === 'fav' ? 'Belum ada favorit.' : 'Belum ada file.';
 }
-function tile(icon, name) {
-  const el = document.createElement('button');
-  el.className = 'tile';
-  const i = document.createElement('span'), n = document.createElement('small');
-  i.textContent = icon; n.textContent = name;
-  el.append(i, n);
-  return el;
+function tile(ic, name) {
+  const t = el('button', 'tile');
+  t.append(el('span', '', ic), el('small', '', name));
+  return t;
 }
+function toggle(it) {
+  selected.has(it.id) ? selected.delete(it.id) : selected.add(it.id);
+  selecting = true; render();
+}
+function stopSelect() { selecting = false; selected.clear(); render(); }
+// Tekan lama untuk mulai memilih
+let longAt = 0;
+function pressable(t, it) {
+  let timer, x, y;
+  t.onpointerdown = e => {
+    x = e.clientX; y = e.clientY;
+    timer = setTimeout(() => { longAt = Date.now(); toggle(it); }, 450);
+  };
+  t.onpointermove = e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 8) clearTimeout(timer); };
+  t.onpointerup = t.onpointercancel = () => clearTimeout(timer);
+  t.oncontextmenu = e => e.preventDefault();
+  t.onclick = () => { if (Date.now() - longAt < 800 && selecting) return; selecting ? toggle(it) : view(it); };
+}
+
 function paint(el, url) {
   const img = new Image();
   img.src = url; img.alt = el.item.n;
@@ -196,7 +278,7 @@ function clip(s, max) {
 async function upload(files) {
   let lock;
   try { lock = await navigator.wakeLock?.request('screen'); } catch {}
-  const folder = cwd, failed = [];
+  const folder = tab === 'albums' ? cwd : '', failed = [];
   for (const [i, file] of files.entries()) {
     const label = `${i + 1}/${files.length} ${file.name}`;
     try {
@@ -206,7 +288,7 @@ async function upload(files) {
       const prefix = C.rand(8);
       const thumb = await makeThumb(file);
       const sealed = thumb ? await C.sealBlock(key, prefix, 0, thumb) : new Uint8Array(0);
-      const meta = { n: clip(file.name, 200), m: clip(file.type || 'application/octet-stream', 80), s: file.size, f: folder, t: sealed.length, p: C.b64(prefix), d: Date.now() };
+      const meta = { n: clip(file.name, 200), m: clip(file.type || 'application/octet-stream', 80), s: file.size, f: folder, t: sealed.length, p: C.b64(prefix), d: Date.now(), c: file.lastModified };
       const size = C.sealedSize(file.size, sealed.length);
       const id = await tg.sendFile(C.encryptStream(key, prefix, file, sealed), size, 'TD1.' + await C.sealText(key, meta),
         done => status(`Mengunggah ${label} · ${Math.round(done / size * 100)}%`));
@@ -220,36 +302,44 @@ async function upload(files) {
   if (failed.length) alert('Gagal diunggah:\n' + failed.join('\n'));
 }
 
+async function fetchFile(it, onProgress, alive = () => true) {
+  const source = (async function* () {
+    for await (const d of tg.download(it.id)) { if (!alive()) throw new Error('batal'); yield d; }
+  })();
+  return C.decryptToBlob(key, C.unb64(it.p), source, { size: it.s, thumbLen: it.t, mime: it.m }, onProgress);
+}
+
 async function view(it) {
-  const v = $('#viewer'), body = $('#v-body');
+  const body = $('#v-body');
+  if (current?.url) URL.revokeObjectURL(current.url);
   const token = current = { it };
-  $('#v-name').textContent = `${it.n} · ${fmt(it.s)}`;
+  header(it);
   $('#v-save').disabled = true;
   body.textContent = 'Mengunduh…';
-  v.hidden = false;
+  $('#viewer').hidden = false;
   try {
-    const source = (async function* () {
-      for await (const d of tg.download(it.id)) { if (current !== token) throw new Error('batal'); yield d; }
-    })();
-    const blob = await C.decryptToBlob(key, C.unb64(it.p), source, { size: it.s, thumbLen: it.t, mime: it.m },
-      (a, b) => { if (current === token) body.textContent = `Mengunduh & dekripsi… ${Math.round(a / b * 100)}%`; });
+    const blob = await fetchFile(it,
+      (a, b) => { if (current === token) body.textContent = `Mengunduh & dekripsi… ${Math.round(a / b * 100)}%`; },
+      () => current === token);
     if (current !== token) return;
     token.blob = blob;
     token.url = URL.createObjectURL(blob);
     const kind = it.m.split('/')[0];
-    let el;
+    let node;
     if (kind === 'image' || kind === 'video' || kind === 'audio') {
-      el = document.createElement(kind === 'image' ? 'img' : kind);
-      if (kind !== 'image') { el.controls = true; el.playsInline = true; }
-      el.src = token.url;
-    } else if (kind === 'text' && it.s < 1048576) {
-      el = document.createElement('pre'); el.textContent = await blob.text();
-    } else {
-      el = document.createElement('p'); el.textContent = 'Tekan Simpan untuk membuka atau membagikan file ini.';
-    }
-    body.replaceChildren(el);
+      node = document.createElement(kind === 'image' ? 'img' : kind);
+      if (kind !== 'image') { node.controls = true; node.playsInline = true; }
+      node.src = token.url;
+    } else if (kind === 'text' && it.s < 1048576) node = el('pre', '', await blob.text());
+    else node = el('p', '', 'Tekan Simpan untuk membuka atau membagikan file ini.');
+    body.replaceChildren(node);
     $('#v-save').disabled = false;
   } catch (e) { if (current === token) body.textContent = 'Gagal: ' + errText(e); }
+}
+function header(it) {
+  $('#v-name').textContent = `${it.n} · ${dayLabel(taken(it))} · ${fmt(it.s)}`;
+  $('#v-fav').textContent = it.v ? '★ Favorit' : '☆ Favorit';
+  $('#viewer').dataset.mode = it.x ? 'trash' : 'normal';
 }
 function closeViewer() {
   if (current?.url) URL.revokeObjectURL(current.url);
@@ -257,38 +347,102 @@ function closeViewer() {
   $('#viewer').hidden = true;
   $('#v-body').replaceChildren();
 }
+// Geser kiri/kanan untuk pindah foto
+let sx = 0, sy = 0;
+$('#v-body').addEventListener('touchstart', e => { sx = e.touches.length === 1 ? e.touches[0].clientX : NaN; sy = e.touches[0].clientY; }, { passive: true });
+$('#v-body').addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+  if (!current || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || (window.visualViewport?.scale ?? 1) > 1.05) return;
+  const next = shown[shown.indexOf(current.it) + (dx < 0 ? 1 : -1)];
+  if (next) view(next);
+});
 
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { console.error(e); status(); alert(errText(e)); } };
+let busy = false;
+// Cegah dua operasi berjalan bersamaan
+const exclusive = fn => guard(async (...a) => {
+  if (busy) return alert('Tunggu proses sebelumnya selesai.');
+  busy = true;
+  try { await fn(...a); } finally { busy = false; status(); }
+});
 
-$('#v-close').onclick = closeViewer;
-$('#v-save').onclick = async () => {
-  const { it, blob, url } = current;
-  const file = new File([blob], it.n, { type: it.m });
-  if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+async function update(list, changes) {
+  for (const [i, it] of list.entries()) {
+    status(`Menyimpan ${i + 1}/${list.length}`);
+    const meta = { ...it, ...(typeof changes === 'function' ? changes(it) : changes) };
+    delete meta.id;
+    await tg.editCaption(it.id, 'TD1.' + await C.sealText(key, meta));
+    Object.assign(it, meta);
+    render();
   }
-  Object.assign(document.createElement('a'), { href: url, download: it.n }).click();
-};
-$('#v-del').onclick = guard(async () => {
-  const { it } = current;
-  if (!confirm(`Hapus permanen "${it.n}"?`)) return;
-  await tg.remove([it.id]);
-  items = items.filter(x => x !== it);
-  closeViewer(); render();
-});
-$('#v-move').onclick = guard(async () => {
-  const { it } = current;
-  const n = prompt('Nama file', it.n);
-  if (!n) return;
-  const f = prompt('Folder (kosongkan untuk halaman utama)', it.f);
+}
+async function destroy(list) {
+  for (let i = 0; i < list.length; i += 100) {
+    const part = list.slice(i, i + 100);
+    status(`Menghapus ${i + part.length}/${list.length}`);
+    await tg.remove(part.map(x => x.id));
+    items = items.filter(x => !part.includes(x));
+    render();
+  }
+}
+const trash = list => update(list, { x: Date.now() });
+const restore = list => update(list, { x: 0 });
+const favorite = list => { const v = list.every(i => i.v) ? 0 : 1; return update(list, { v }); };
+const move = list => {
+  const known = folderPaths().join(', ');
+  const f = prompt(`Pindah ke album (kosongkan untuk tanpa album)${known ? '\nYang ada: ' + known : ''}`, list[0].f);
   if (f === null) return;
-  const meta = { ...it, n: clip(n, 200), f: cleanPath(f) };
-  delete meta.id;
-  await tg.editCaption(it.id, 'TD1.' + await C.sealText(key, meta));
-  Object.assign(it, meta);
-  $('#v-name').textContent = `${it.n} · ${fmt(it.s)}`;
-  render();
+  return update(list, { f: cleanPath(f) });
+};
+
+// iOS hanya mengizinkan Share dari ketukan langsung, jadi: siapkan dulu, lalu ketuk Simpan
+async function save(files) {
+  if (navigator.canShare?.({ files })) {
+    try { return await navigator.share({ files }); } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  for (const f of files) {
+    const url = URL.createObjectURL(f);
+    Object.assign(document.createElement('a'), { href: url, download: f.name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+async function prepare(list) {
+  if (list.reduce((n, i) => n + i.s, 0) > 300 * 1048576) return alert('Maksimal 300 MB sekali simpan. Kurangi pilihan.');
+  const files = [];
+  for (const [i, it] of list.entries()) {
+    const blob = await fetchFile(it, (a, b) => status(`Menyiapkan ${i + 1}/${list.length} · ${Math.round(a / b * 100)}%`));
+    files.push(new File([blob], it.n, { type: it.m }));
+  }
+  const b = $('#ready');
+  b.textContent = `⬇︎ Simpan ${files.length} file`;
+  b.hidden = false;
+  b.onclick = guard(async () => { b.hidden = true; await save(files); });
+}
+
+const picked = () => items.filter(i => selected.has(i.id));
+const bulk = (id, fn) => $(id).onclick = exclusive(async () => {
+  const list = picked();
+  if (await fn(list) !== false) stopSelect();
 });
+bulk('#b-save', async list => { await prepare(list); });
+bulk('#b-fav', favorite);
+bulk('#b-move', move);
+bulk('#b-trash', trash);
+bulk('#b-restore', restore);
+bulk('#b-delete', list => confirm(`Hapus permanen ${list.length} file?`) ? destroy(list) : false);
+
+const one = (id, fn) => $(id).onclick = exclusive(async () => { const it = current.it; await fn(it); render(); });
+$('#v-close').onclick = closeViewer;
+$('#v-save').onclick = guard(() => save([new File([current.blob], current.it.n, { type: current.it.m })]));
+one('#v-fav', async it => { await favorite([it]); header(it); });
+one('#v-move', async it => { await move([it]); header(it); });
+one('#v-rename', async it => {
+  const n = prompt('Nama file', it.n);
+  if (n?.trim()) { await update([it], { n: clip(n.trim(), 200) }); header(it); }
+});
+one('#v-trash', async it => { await trash([it]); closeViewer(); });
+one('#v-restore', async it => { await restore([it]); closeViewer(); });
+one('#v-delete', async it => { if (confirm(`Hapus permanen "${it.n}"?`)) { await destroy([it]); closeViewer(); } });
 const cleanPath = p => clip(p.split('/').map(s => s.trim()).filter(Boolean).join('/'), 150);
 $('#mkdir').onclick = guard(async () => {
   const name = prompt('Nama folder baru');
@@ -300,14 +454,19 @@ $('#mkdir').onclick = guard(async () => {
 });
 $('#back').onclick = () => { cwd = parent(cwd); render(); };
 $('#search').oninput = render;
-let busy = false;
-$('#file').onchange = guard(async e => {
+$('#select').onclick = () => { selecting = true; render(); };
+$('#sel-cancel').onclick = stopSelect;
+$('#tabs').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  tab = b.dataset.tab; cwd = ''; $('#search').value = '';
+  render(); scrollTo(0, 0);
+};
+$('#file').onchange = e => {
   const files = [...e.target.files];
   e.target.value = '';
-  if (busy) return alert('Tunggu unggahan sebelumnya selesai.');
-  busy = true;
-  try { await upload(files); } finally { busy = false; }
-});
+  exclusive(upload)(files);
+};
 $('#reload').onclick = guard(async () => { await load(); });
 $('#logout').onclick = guard(async () => {
   if (!confirm('Keluar dari akun Telegram di perangkat ini?')) return;

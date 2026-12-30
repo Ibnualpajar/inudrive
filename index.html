@@ -34,22 +34,49 @@
 <main id="drive" class="screen" hidden>
   <header>
     <button id="back" aria-label="Kembali">‹</button>
+    <button id="sel-cancel" aria-label="Batal">✕</button>
     <h1 id="where">TeleDrive</h1>
-    <button id="mkdir">+ Folder</button>
-    <button id="reload" aria-label="Muat ulang">↻</button>
-    <button id="logout">Keluar</button>
+    <div id="top-actions">
+      <button id="mkdir">+ Album</button>
+      <button id="select">Pilih</button>
+      <button id="reload" aria-label="Muat ulang">↻</button>
+      <button id="logout">Keluar</button>
+    </div>
   </header>
-  <input id="search" type="search" placeholder="Cari file">
+  <input id="search" type="search" placeholder="Cari foto, file, atau album">
   <p id="status" hidden></p>
   <div id="grid"></div>
   <p id="empty">Belum ada file.</p>
   <label id="add" class="primary">＋ Unggah<input id="file" type="file" multiple></label>
+  <button id="ready" class="primary" hidden></button>
+  <nav id="tabs" class="bar">
+    <button data-tab="photos"><i>🖼️</i>Foto</button>
+    <button data-tab="albums"><i>📁</i>Album</button>
+    <button data-tab="fav"><i>⭐</i>Favorit</button>
+    <button data-tab="trash"><i>🗑️</i>Sampah</button>
+  </nav>
+  <div id="selbar" class="bar" hidden>
+    <button id="b-save" class="n"><i>⬇️</i>Simpan</button>
+    <button id="b-fav" class="n"><i>⭐</i>Favorit</button>
+    <button id="b-move" class="n"><i>📁</i>Pindah</button>
+    <button id="b-trash" class="n"><i>🗑️</i>Hapus</button>
+    <button id="b-restore" class="t"><i>♻️</i>Pulihkan</button>
+    <button id="b-delete" class="t"><i>❌</i>Hapus permanen</button>
+  </div>
 </main>
 
 <div id="viewer" hidden>
-  <header><button id="v-close">Tutup</button><span id="v-name"></span></header>
+  <header><button id="v-close">‹</button><span id="v-name"></span></header>
   <div id="v-body"></div>
-  <footer><button id="v-save" class="primary">Simpan</button><button id="v-move">Ubah / Pindah</button><button id="v-del">Hapus</button></footer>
+  <footer>
+    <button id="v-save" class="primary">Simpan</button>
+    <button id="v-fav" class="n">☆ Favorit</button>
+    <button id="v-move" class="n">Pindah</button>
+    <button id="v-rename" class="n">Nama</button>
+    <button id="v-trash" class="n">Hapus</button>
+    <button id="v-restore" class="t">Pulihkan</button>
+    <button id="v-delete" class="t">Hapus permanen</button>
+  </footer>
 </div>
 <script type="module" src="app.js"></script>
 </body>
