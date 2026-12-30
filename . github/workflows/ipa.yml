@@ -1,0 +1,57 @@
+name: Build IPA
+on:
+  workflow_dispatch:
+  push:
+    paths: [main.swift, .github/workflows/ipa.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: |
+          APP=Payload/TeleDrive.app
+          mkdir -p "$APP"
+          xcrun -sdk iphoneos swiftc -swift-version 5 -parse-as-library -O \
+            -target arm64-apple-ios16.0 main.swift -o "$APP/TeleDrive"
+          OWNER=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          REPO="${GITHUB_REPOSITORY#*/}"
+          if [ "$(echo "$REPO" | tr '[:upper:]' '[:lower:]')" = "$OWNER.github.io" ]; then
+            URL="https://$OWNER.github.io/"
+          else
+            URL="https://$OWNER.github.io/$REPO/"
+          fi
+          echo "Alamat web app: $URL"
+          cp icon.png "$APP/AppIcon.png"
+          cat > "$APP/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>TeleDrive</string>
+            <key>CFBundleIdentifier</key><string>app.teledrive.$OWNER</string>
+            <key>CFBundleName</key><string>TeleDrive</string>
+            <key>CFBundleDisplayName</key><string>TeleDrive</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>CFBundleVersion</key><string>$GITHUB_RUN_NUMBER</string>
+            <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+            <key>MinimumOSVersion</key><string>16.0</string>
+            <key>LSRequiresIPhoneOS</key><true/>
+            <key>UIDeviceFamily</key><array><integer>1</integer></array>
+            <key>UILaunchScreen</key><dict/>
+            <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict>
+              <key>CFBundleIconFiles</key><array><string>AppIcon</string></array>
+            </dict></dict>
+            <key>NSPhotoLibraryUsageDescription</key><string>Untuk membackup foto dan video secara terenkripsi.</string>
+            <key>NSPhotoLibraryAddUsageDescription</key><string>Untuk menyimpan foto dari TeleDrive.</string>
+            <key>TDWebURL</key><string>$URL</string>
+          </dict></plist>
+          PLIST
+          plutil -lint "$APP/Info.plist"
+          zip -qr TeleDrive.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeleDrive-ipa
+          path: TeleDrive.ipa
