@@ -4,7 +4,7 @@ import * as tg from './tg.js';
 const $ = s => document.querySelector(s);
 const MAX_SIZE = 2000 * 1024 * 1024;
 let key, items = [], dirs = [], cwd = '', thumbUrls = new Map(), current = null;
-let tab = 'photos', selecting = false, shown = [];
+let profile = '', tab = 'photos', selecting = false, shown = [];
 const selected = new Set();
 const screen = id => document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== id);
 const status = (t = '') => { $('#status').textContent = t; $('#status').hidden = !t; };
@@ -39,8 +39,101 @@ async function connect(apiId, apiHash) {
   });
   $('#loading p').textContent = 'Membuka drive…';
   screen('loading');
-  await tg.openDrive();
-  await unlock(await tg.list());
+  await enter();
+}
+
+// Profil "Admin" hanya mengelola user dan tidak pernah menampilkan file
+const ADMIN = 'Admin';
+
+async function enter() {
+  const drives = await tg.listDrives();
+  let admin = drives.find(d => d.name === ADMIN);
+  const users = drives.filter(d => d !== admin);
+  let target;
+  if (admin) target = await chooseUser(users, admin);
+  if (!target || target === admin) {
+    screen('loading');
+    admin ??= { id: await tg.createDrive(ADMIN), name: ADMIN };
+    await open(admin);
+    await adminPanel();
+  } else {
+    await open(target);
+    await load(msgsCache);
+  }
+}
+
+let msgsCache;
+async function open(drive) {
+  tg.openDrive(drive.id);
+  profile = drive.name;
+  $('#loading p').textContent = `Membuka ${profile}…`;
+  screen('loading');
+  msgsCache = await tg.list();
+  await unlock(msgsCache);
+}
+
+function userButton(text, onclick) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.onclick = onclick;
+  return b;
+}
+function chooseUser(users, admin) {
+  screen('picker');
+  $('#no-user').hidden = users.length > 0;
+  return new Promise(res => {
+    $('#profiles').replaceChildren(...users.map(d => userButton(`👤 ${d.name}`, () => res(d))));
+    $('#manage').onclick = () => res(admin);
+  });
+}
+
+async function adminPanel() {
+  screen('loading');
+  $('#loading p').textContent = 'Memuat daftar user…';
+  const users = (await tg.listDrives()).filter(d => d.name !== ADMIN);
+  const rows = [];
+  for (const u of users) {
+    tg.openDrive(u.id);
+    const msgs = await tg.list();
+    const files = msgs.filter(m => m.isFile);
+    const active = msgs.some(m => m.text.startsWith('TDKEY1.'));
+    const row = document.createElement('div');
+    row.className = 'user';
+    const name = document.createElement('b'), info = document.createElement('small');
+    name.textContent = `👤 ${u.name}`;
+    info.textContent = `${files.length} file · ${fmt(files.reduce((n, f) => n + f.size, 0))} · ${active ? 'aktif' : 'belum buat kata sandi'}`;
+    row.append(name, info,
+      userButton('Ganti nama', guard(async () => {
+        const n = askName(users, u.name);
+        if (!n) return;
+        screen('loading');
+        await tg.renameDrive(u.id, n);
+        await adminPanel();
+      })),
+      userButton('Hapus', guard(async () => {
+        const typed = prompt(`SEMUA file "${u.name}" akan hilang permanen.\nKetik nama user untuk menghapus:`);
+        if (typed !== u.name) return;
+        screen('loading');
+        await tg.deleteDrive(u.id);
+        await adminPanel();
+      })));
+    rows.push(row);
+  }
+  $('#users').replaceChildren(...rows);
+  $('#add-user').onclick = guard(async () => {
+    const n = askName(users);
+    if (!n) return;
+    screen('loading');
+    await tg.createDrive(n);
+    await adminPanel();
+  });
+  screen('admin');
+}
+function askName(users, old = '') {
+  const n = prompt('Nama user', old)?.trim().slice(0, 30);
+  if (!n || n === old) return;
+  if (n.toLowerCase() === ADMIN.toLowerCase() || users.some(u => u.name.toLowerCase() === n.toLowerCase())) return alert('Nama itu sudah dipakai.');
+  return n;
 }
 
 async function unlock(msgs) {
@@ -49,7 +142,7 @@ async function unlock(msgs) {
     const [, salt, check] = km.text.split('.');
     let hint = '';
     for (;;) {
-      const pass = await ask('Kata sandi enkripsi', { type: 'password', hint });
+      const pass = await ask(`Kata sandi: ${profile}`, { type: 'password', hint });
       const k = await C.deriveKey(pass, C.unb64(salt));
       try { await C.openText(k, check); key = k; break; }
       catch { hint = 'Kata sandi salah.'; }
@@ -59,7 +152,7 @@ async function unlock(msgs) {
     let hint = 'Minimal 10 karakter. Kalau lupa, file TIDAK bisa dipulihkan.';
     let pass;
     for (;;) {
-      pass = await ask('Buat kata sandi enkripsi', { type: 'password', hint });
+      pass = await ask(`Buat kata sandi: ${profile}`, { type: 'password', hint });
       if (pass.length < 10) { hint = 'Terlalu pendek, minimal 10 karakter.'; continue; }
       if (await ask('Ulangi kata sandi', { type: 'password' }) === pass) break;
       hint = 'Tidak sama, ulangi dari awal.';
@@ -68,7 +161,6 @@ async function unlock(msgs) {
     key = await C.deriveKey(pass, salt);
     await tg.sendText(`TDKEY1.${C.b64(salt)}.${await C.sealText(key, { ok: 1 })}`);
   }
-  await load(msgs);
 }
 
 async function load(msgs) {
@@ -118,7 +210,7 @@ function render() {
   const inAlbum = tab === 'albums' && !!cwd;
   $('#back').hidden = !inAlbum || selecting;
   $('#where').textContent = selecting ? `${selected.size} dipilih` : inAlbum ? cwd.split('/').pop()
-    : { photos: 'TeleDrive', albums: 'Album', fav: 'Favorit', trash: 'Sampah' }[tab];
+    : { photos: profile, albums: 'Album', fav: 'Favorit', trash: 'Sampah' }[tab];
   $('#top-actions').hidden = selecting;
   $('#sel-cancel').hidden = !selecting;
   $('#mkdir').hidden = tab !== 'albums';
@@ -468,7 +560,8 @@ $('#file').onchange = e => {
   exclusive(upload)(files);
 };
 $('#reload').onclick = guard(async () => { await load(); });
-$('#logout').onclick = guard(async () => {
+$('#switch').onclick = $('#p-switch').onclick = $('#a-exit').onclick = () => location.reload();
+$('#logout').onclick = $('#a-logout').onclick = guard(async () => {
   if (!confirm('Keluar dari akun Telegram di perangkat ini?')) return;
   await tg.logout();
   localStorage.clear();

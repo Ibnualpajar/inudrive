@@ -13,21 +13,28 @@ export function init(apiId, apiHash) {
 export const login = callbacks => client.start(callbacks);
 export async function logout() { await client.logOut(); }
 
-export async function openDrive() {
-  const saved = Number(localStorage.getItem('td_chat'));
-  let found = null;
+// Satu profil = satu channel. Channel lama "TeleDrive Web" menjadi profil "Utama".
+export async function listDrives() {
+  const out = [];
   for await (const d of client.iterDialogs()) {
     const p = d.peer;
-    if (saved ? p.id === saved : (p.title === TITLE && p.isCreator)) { found = p; break; }
+    if (!p.isCreator) continue;
+    if (p.title === TITLE) out.push({ id: p.id, name: 'Utama' });
+    else if (p.title?.startsWith(TITLE + ' - ')) out.push({ id: p.id, name: p.title.slice(TITLE.length + 3) });
   }
-  if (!found) found = await client.createChannel({ title: TITLE, description: 'Penyimpanan terenkripsi. Jangan hapus pesan di sini.' });
-  chat = found.id;
-  localStorage.setItem('td_chat', chat);
+  return out;
 }
+export async function createDrive(name) {
+  const title = name === 'Utama' ? TITLE : `${TITLE} - ${name}`;
+  return (await client.createChannel({ title, description: 'Penyimpanan terenkripsi. Jangan hapus pesan di sini.' })).id;
+}
+export function openDrive(id) { chat = id; }
+export async function renameDrive(id, name) { await client.setChatTitle(id, `${TITLE} - ${name}`); }
+export async function deleteDrive(id) { await client.deleteChannel(id); }
 
 export async function list() {
   const out = [];
-  for await (const m of client.iterHistory(chat)) out.push({ id: m.id, text: m.text || '', isFile: m.media?.type === 'document' });
+  for await (const m of client.iterHistory(chat)) out.push({ id: m.id, text: m.text || '', isFile: m.media?.type === 'document', size: m.media?.fileSize || 0 });
   return out;
 }
 export async function sendText(text) { return (await client.sendText(chat, text)).id; }

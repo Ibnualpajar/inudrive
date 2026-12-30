@@ -9,6 +9,10 @@ Drive pribadi di channel Telegram. File dienkripsi (AES-256-GCM) di perangkat se
 4. Buka dari ikon di Home Screen, lalu isi API ID dan API hash dari https://my.telegram.org.
 
 ## Penting
+- Profil Admin mengelola user. Kata sandi user dibuat oleh user saat pertama masuk.
+  Pembatasan Admin hanya berlaku di web ini, bukan di aplikasi Telegram.
+- Beberapa user bisa berbagi satu akun Telegram, tiap user punya channel dan kata sandi sendiri.
+  Pemilik akun tetap bisa melihat atau menghapus channel (isi tetap terenkripsi).
 - Jangan tulis API hash atau kata sandi di repository.
 - Lupa kata sandi = file tidak bisa dipulihkan. Tidak ada fitur reset.
 - Jangan hapus pesan `TDKEY1...` di channel.
