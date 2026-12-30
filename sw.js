@@ -1,5 +1,5 @@
 // Network-first: update langsung terpakai, cache hanya cadangan saat offline.
-const CACHE = 'teledrive-v6';
+const CACHE = 'teledrive-v7';
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(fetch(e.request.url, { cache: 'no-cache' }).then(r => {

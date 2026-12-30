@@ -67,6 +67,7 @@ async function enter() {
   if (profile === ADMIN) return adminPanel();
   $('#loading p').textContent = `Membuka ${profile}…`;
   await load();
+  await scan();
 }
 
 async function readLocks(drives) {
@@ -396,35 +397,47 @@ async function upload(files) {
   const legacy = new Set(items.filter(i => !i.h).map(i => `${i.n}|${i.s}`));
   const fresh = [];
   let skipped = 0;
-  for (const [i, file] of files.entries()) {
+  for (const [i, src] of files.entries()) {
     status(`Memeriksa ${i + 1}/${files.length}`);
+    // foto galeri diperiksa saat gilirannya diunggah, supaya tidak menumpuk di memori
+    if (src.load) { fresh.push({ src }); continue; }
     try {
-      const h = await C.fingerprint(file);
-      if (hashes.has(h) || legacy.has(`${clip(file.name, 200)}|${file.size}`)) { skipped++; continue; }
+      const h = await C.fingerprint(src);
+      if (hashes.has(h) || legacy.has(`${clip(src.name, 200)}|${src.size}`)) { skipped++; continue; }
       hashes.add(h);
-      fresh.push({ file, h });
-    } catch (e) { failed.push({ file, why: errText(e) }); }
+      fresh.push({ src, file: src, h });
+    } catch (e) { failed.push({ file: src, why: errText(e) }); }
   }
 
   let done = 0;
-  for (const [i, { file, h }] of fresh.entries()) {
-    const label = `${i + 1}/${fresh.length} (baru) ${file.name}`;
+  for (const [i, entry] of fresh.entries()) {
+    let { src, file, h } = entry;
+    let label = `${i + 1}/${fresh.length}`;
     try {
+      if (src.load) {
+        status(`Membaca galeri ${label}`);
+        file = await src.load();
+        h = await C.fingerprint(file);
+        remember(src.asset, h);
+        if (hashes.has(h) || legacy.has(`${clip(file.name, 200)}|${file.size}`)) { skipped++; continue; }
+      }
+      label += ` (baru) ${file.name}`;
       if (!file.size) throw new Error('file kosong');
       if (file.size > MAX_SIZE) throw new Error('lebih dari 2000 MB');
       status(`Mengenkripsi ${label}`);
       const prefix = C.rand(8);
       const thumb = await makeThumb(file);
       const sealed = thumb ? await C.sealBlock(key, prefix, 0, thumb) : new Uint8Array(0);
-      const meta = { n: clip(file.name, 200), m: clip(file.type || 'application/octet-stream', 80), s: file.size, f: folder, t: sealed.length, p: C.b64(prefix), d: Date.now(), c: file.lastModified, h };
+      const meta = { n: clip(file.name, 200), m: clip(file.type || 'application/octet-stream', 80), s: file.size, f: folder, t: sealed.length, p: C.b64(prefix), d: Date.now(), c: file.lastModified, h, a: src.asset };
       const size = C.sealedSize(file.size, sealed.length);
       const id = await tg.sendFile(C.encryptStream(key, prefix, file, sealed), size, 'TD1.' + await C.sealText(key, meta),
         sent => status(`Mengunggah ${label} · ${Math.round(sent / size * 100)}%`));
       items.push({ id, ...meta });
       done++;
+      hashes.add(h);
       if (thumb) thumbUrls.set(id, URL.createObjectURL(new Blob([thumb], { type: 'image/jpeg' })));
       render();
-    } catch (e) { console.error(e); failed.push({ file, why: errText(e) }); }
+    } catch (e) { console.error(e); failed.push({ file: src, why: errText(e) }); }
   }
   status();
   lock?.release();
@@ -442,10 +455,60 @@ function report(done, skipped, failed) {
   box.hidden = false;
   render();
 }
+// ---- Hanya di app native: tahu foto galeri mana yang belum dibackup ----
+const native = window.webkit?.messageHandlers?.photos;
+const call = (action, data = {}) => native.postMessage({ action, ...data });
+const seenKey = () => `td_seen_${profile}`;
+const seen = () => JSON.parse(localStorage.getItem(seenKey()) || '{}');
+function remember(asset, h) {
+  localStorage.setItem(seenKey(), JSON.stringify({ ...seen(), [asset]: h }));
+}
+let gallery = null, scanError = '';
+async function scan() {
+  if (!native) return;
+  gallery = null; scanError = '';
+  try { gallery = await call('list'); } catch (e) { scanError = errText(e); }
+  render();
+}
+function pending() {
+  const ids = new Set(items.map(i => i.a).filter(Boolean));
+  const hashes = new Set(items.map(i => i.h));
+  const known = seen();
+  return gallery.filter(g => !ids.has(g.id) && !hashes.has(known[g.id]));
+}
+async function loadAsset(id) {
+  const info = await call('open', { id });
+  try {
+    if (info.size > 500 * 1048576) throw new Error(`${info.name}: lebih dari 500 MB`);
+    const parts = [], step = 2 * 1048576;
+    for (let offset = 0; offset < info.size; offset += step) {
+      const bin = atob(await call('read', { id, offset, length: step }));
+      const u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      parts.push(new Blob([u]));
+    }
+    return new File(parts, info.name, { type: info.type, lastModified: info.date });
+  } finally { await call('close', { id }); }
+}
+function backupGallery() {
+  exclusive(async () => {
+  const list = pending().map(g => ({ asset: g.id, name: 'foto galeri', load: () => loadAsset(g.id) }));
+  await call('awake', { on: true });
+  try { await upload(list); } finally { await call('awake', { on: false }); }
+  })();
+}
+
 // Info backup terakhir, diingatkan setelah 7 hari
 function backupInfo() {
   const info = $('#backup-info');
   info.hidden = tab !== 'photos' || selecting;
+  if (native) {
+    if (scanError) return info.replaceChildren(scanError);
+    if (!gallery) return info.replaceChildren('Memindai galeri…');
+    const n = pending().length;
+    if (!n) return info.replaceChildren('✅ Semua foto di galeri sudah dibackup');
+    return info.replaceChildren(`☁️ ${n} belum dibackup `, userButton('Backup sekarang', backupGallery));
+  }
   if (!items.length) return void (info.textContent = 'Belum ada backup.');
   const last = items.reduce((m, i) => Math.max(m, i.d), 0);
   const late = Date.now() - last > 7 * 86400000;
