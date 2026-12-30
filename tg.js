@@ -29,6 +29,12 @@ export async function createDrive(name) {
   return (await client.createChannel({ title, description: 'Penyimpanan terenkripsi. Jangan hapus pesan di sini.' })).id;
 }
 export function openDrive(id) { chat = id; }
+// Pesan kunci selalu pesan pertama, jadi tidak perlu membaca seluruh riwayat
+export async function keyMessage(id) {
+  for await (const m of client.iterHistory(id, { reverse: true, limit: 20 }))
+    if (m.text?.startsWith('TDKEY1.')) return m.text;
+  return null;
+}
 export async function renameDrive(id, name) { await client.setChatTitle(id, `${TITLE} - ${name}`); }
 export async function deleteDrive(id) { await client.deleteChannel(id); }
 

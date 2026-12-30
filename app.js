@@ -47,29 +47,72 @@ const ADMIN = 'Admin';
 
 async function enter() {
   const drives = await tg.listDrives();
-  let admin = drives.find(d => d.name === ADMIN);
-  const users = drives.filter(d => d !== admin);
-  let target;
-  if (admin) target = await chooseUser(users, admin);
-  if (!target || target === admin) {
-    screen('loading');
-    admin ??= { id: await tg.createDrive(ADMIN), name: ADMIN };
-    await open(admin);
-    await adminPanel();
-  } else {
-    await open(target);
-    await load(msgsCache);
+  const admin = drives.find(d => d.name === ADMIN);
+  if (!admin) return setupAdmin();
+  $('#loading p').textContent = 'Memuat…';
+  screen('loading');
+  const locks = await readLocks(drives);
+  if (!locks.some(l => l.drive.name === ADMIN)) return setupAdmin(admin);
+
+  let hint = '', found;
+  while (!found) {
+    const pass = await ask('Masukkan kata sandi', { type: 'password', hint, auto: 'current-password' });
+    $('#loading p').textContent = 'Memeriksa kata sandi…';
+    found = await match(locks, pass);
+    hint = 'Kata sandi salah.';
   }
+  key = found.key;
+  profile = found.drive.name;
+  tg.openDrive(found.drive.id);
+  if (profile === ADMIN) return adminPanel();
+  $('#loading p').textContent = `Membuka ${profile}…`;
+  await load();
 }
 
-let msgsCache;
-async function open(drive) {
-  tg.openDrive(drive.id);
-  profile = drive.name;
-  $('#loading p').textContent = `Membuka ${profile}…`;
-  screen('loading');
-  msgsCache = await tg.list();
-  await unlock(msgsCache);
+async function readLocks(drives) {
+  const locks = [];
+  for (const drive of drives) {
+    const text = await tg.keyMessage(drive.id);
+    if (!text) continue;
+    const [, salt, check] = text.split('.');
+    locks.push({ drive, salt: C.unb64(salt), check });
+  }
+  return locks;
+}
+// Cari profil yang cocok dengan kata sandi (tiap profil punya salt sendiri)
+async function match(locks, pass) {
+  for (const l of locks) {
+    const k = await C.deriveKey(pass, l.salt);
+    try { await C.openText(k, l.check); return { drive: l.drive, key: k }; } catch {}
+  }
+  return null;
+}
+
+// Kata sandi harus unik karena dipakai untuk menentukan user
+async function newPassword(name, locks) {
+  let hint = 'Minimal 10 karakter. Kalau lupa, file TIDAK bisa dipulihkan.';
+  for (;;) {
+    const pass = await ask(`Buat kata sandi: ${name}`, { type: 'password', hint, auto: 'new-password' });
+    if (pass.length < 10) { hint = 'Terlalu pendek, minimal 10 karakter.'; continue; }
+    if (await ask('Ulangi kata sandi', { type: 'password', auto: 'new-password' }) !== pass) { hint = 'Tidak sama, ulangi dari awal.'; continue; }
+    $('#loading p').textContent = 'Menyimpan…';
+    if (await match(locks, pass)) { hint = 'Pakai kata sandi lain.'; continue; }
+    return pass;
+  }
+}
+async function writeKey(driveId, pass) {
+  const salt = C.rand(16);
+  const k = await C.deriveKey(pass, salt);
+  tg.openDrive(driveId);
+  await tg.sendText(`TDKEY1.${C.b64(salt)}.${await C.sealText(k, { ok: 1 })}`);
+  return k;
+}
+async function setupAdmin(admin) {
+  const locks = await readLocks((await tg.listDrives()).filter(d => d.name !== ADMIN));
+  const pass = await newPassword(ADMIN, locks);
+  admin ??= { id: await tg.createDrive(ADMIN), name: ADMIN };
+  await writeKey(admin.id, pass);
+  await adminPanel();
 }
 
 function userButton(text, onclick) {
@@ -78,19 +121,12 @@ function userButton(text, onclick) {
   b.onclick = onclick;
   return b;
 }
-function chooseUser(users, admin) {
-  screen('picker');
-  $('#no-user').hidden = users.length > 0;
-  return new Promise(res => {
-    $('#profiles').replaceChildren(...users.map(d => userButton(`👤 ${d.name}`, () => res(d))));
-    $('#manage').onclick = () => res(admin);
-  });
-}
 
 async function adminPanel() {
   screen('loading');
   $('#loading p').textContent = 'Memuat daftar user…';
-  const users = (await tg.listDrives()).filter(d => d.name !== ADMIN);
+  const drives = await tg.listDrives();
+  const users = drives.filter(d => d.name !== ADMIN);
   const rows = [];
   for (const u of users) {
     tg.openDrive(u.id);
@@ -101,7 +137,7 @@ async function adminPanel() {
     row.className = 'user';
     const name = document.createElement('b'), info = document.createElement('small');
     name.textContent = `👤 ${u.name}`;
-    info.textContent = `${files.length} file · ${fmt(files.reduce((n, f) => n + f.size, 0))} · ${active ? 'aktif' : 'belum buat kata sandi'}`;
+    info.textContent = `${files.length} file · ${fmt(files.reduce((n, f) => n + f.size, 0))} · ${active ? 'aktif' : 'belum punya kata sandi'}`;
     row.append(name, info,
       userButton('Ganti nama', guard(async () => {
         const n = askName(users, u.name);
@@ -117,6 +153,11 @@ async function adminPanel() {
         await tg.deleteDrive(u.id);
         await adminPanel();
       })));
+    if (!active) row.append(userButton('Buat sandi', guard(async () => {
+      const pass = await newPassword(u.name, await readLocks(drives));
+      await writeKey(u.id, pass);
+      await adminPanel();
+    })));
     rows.push(row);
   }
   $('#users').replaceChildren(...rows);
@@ -124,7 +165,9 @@ async function adminPanel() {
     const n = askName(users);
     if (!n) return;
     screen('loading');
-    await tg.createDrive(n);
+    const pass = await newPassword(n, await readLocks(await tg.listDrives()));
+    screen('loading');
+    await writeKey(await tg.createDrive(n), pass);
     await adminPanel();
   });
   screen('admin');
@@ -134,33 +177,6 @@ function askName(users, old = '') {
   if (!n || n === old) return;
   if (n.toLowerCase() === ADMIN.toLowerCase() || users.some(u => u.name.toLowerCase() === n.toLowerCase())) return alert('Nama itu sudah dipakai.');
   return n;
-}
-
-async function unlock(msgs) {
-  const km = msgs.filter(m => m.text.startsWith('TDKEY1.')).pop();
-  if (km) {
-    const [, salt, check] = km.text.split('.');
-    let hint = '';
-    for (;;) {
-      const pass = await ask(`Kata sandi: ${profile}`, { type: 'password', hint });
-      const k = await C.deriveKey(pass, C.unb64(salt));
-      try { await C.openText(k, check); key = k; break; }
-      catch { hint = 'Kata sandi salah.'; }
-    }
-  } else {
-    if (msgs.some(m => m.text.startsWith('TD1.'))) throw new Error('Pesan kunci di channel terhapus, file lama tidak bisa dibuka.');
-    let hint = 'Minimal 10 karakter. Kalau lupa, file TIDAK bisa dipulihkan.';
-    let pass;
-    for (;;) {
-      pass = await ask(`Buat kata sandi: ${profile}`, { type: 'password', hint });
-      if (pass.length < 10) { hint = 'Terlalu pendek, minimal 10 karakter.'; continue; }
-      if (await ask('Ulangi kata sandi', { type: 'password' }) === pass) break;
-      hint = 'Tidak sama, ulangi dari awal.';
-    }
-    const salt = C.rand(16);
-    key = await C.deriveKey(pass, salt);
-    await tg.sendText(`TDKEY1.${C.b64(salt)}.${await C.sealText(key, { ok: 1 })}`);
-  }
 }
 
 async function load(msgs) {
@@ -560,7 +576,7 @@ $('#file').onchange = e => {
   exclusive(upload)(files);
 };
 $('#reload').onclick = guard(async () => { await load(); });
-$('#switch').onclick = $('#p-switch').onclick = $('#a-exit').onclick = () => location.reload();
+$('#switch').onclick = $('#a-exit').onclick = () => location.reload();
 $('#logout').onclick = $('#a-logout').onclick = guard(async () => {
   if (!confirm('Keluar dari akun Telegram di perangkat ini?')) return;
   await tg.logout();
