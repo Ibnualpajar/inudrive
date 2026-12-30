@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://*.web.telegram.org; img-src 'self' blob:; media-src blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TeleDrive">
+<meta name="theme-color" content="#111418">
+<title>TeleDrive Web</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section id="loading" class="screen"><p>Menghubungkan…</p></section>
+
+<form id="setup" class="screen" hidden>
+  <h1>TeleDrive Web</h1>
+  <p>Isi API ID dan API hash dari my.telegram.org → API development tools.</p>
+  <input id="api-id" inputmode="numeric" placeholder="API ID" autocomplete="off" required>
+  <input id="api-hash" placeholder="API hash" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+  <button class="primary">Lanjut</button>
+  <p id="s-error" class="error"></p>
+</form>
+
+<form id="prompt" class="screen" hidden>
+  <h1 id="p-title"></h1>
+  <p id="p-hint"></p>
+  <input id="p-input" autocapitalize="off" spellcheck="false">
+  <button class="primary">Lanjut</button>
+</form>
+
+<main id="drive" class="screen" hidden>
+  <header>
+    <button id="back" aria-label="Kembali">‹</button>
+    <h1 id="where">TeleDrive</h1>
+    <button id="mkdir">+ Folder</button>
+    <button id="reload" aria-label="Muat ulang">↻</button>
+    <button id="logout">Keluar</button>
+  </header>
+  <input id="search" type="search" placeholder="Cari file">
+  <p id="status" hidden></p>
+  <div id="grid"></div>
+  <p id="empty">Belum ada file.</p>
+  <label id="add" class="primary">＋ Unggah<input id="file" type="file" multiple></label>
+</main>
+
+<div id="viewer" hidden>
+  <header><button id="v-close">Tutup</button><span id="v-name"></span></header>
+  <div id="v-body"></div>
+  <footer><button id="v-save" class="primary">Simpan</button><button id="v-move">Ubah / Pindah</button><button id="v-del">Hapus</button></footer>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
