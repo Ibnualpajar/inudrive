@@ -40,6 +40,15 @@ export async function openBlock(key, prefix, n, data) {
   return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv(prefix, n) }, key, data));
 }
 
+// Sidik jari isi file (ukuran + 1 MB awal, tengah, akhir) untuk mengenali duplikat.
+// Tidak memakai nama atau tanggal karena iOS bisa mengubahnya setiap kali foto dipilih.
+export async function fingerprint(file) {
+  const at = [0, Math.max(0, Math.floor(file.size / 2) - CHUNK / 2), Math.max(0, file.size - CHUNK)];
+  const parts = file.size <= 3 * CHUNK ? [file] : at.map(o => file.slice(o, o + CHUNK));
+  const data = await new Blob([String(file.size), ...parts]).arrayBuffer();
+  return b64(new Uint8Array(await crypto.subtle.digest('SHA-256', data)).subarray(0, 16));
+}
+
 export const chunkCount = size => Math.ceil(size / CHUNK);
 export const sealedSize = (size, thumbLen) => thumbLen + size + chunkCount(size) * TAG;
 

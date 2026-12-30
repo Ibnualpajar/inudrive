@@ -42,6 +42,10 @@ header h1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:
 .album .cover{width:100%;border-radius:14px;background:var(--card)}
 .album b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .album small{color:var(--dim)}
+#backup-info{margin:10px 12px 0;color:var(--dim);font-size:14px}
+#report{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--card);border-radius:12px;padding:10px;margin:10px 12px 0}
+#report p{width:100%;margin:0;overflow-wrap:anywhere}
+#report button{background:#2c333d}
 #empty{text-align:center;color:var(--dim);margin-top:40px}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;justify-content:space-around;background:var(--card);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 .bar button{flex:1;display:flex;flex-direction:column;align-items:center;font-size:12px;padding:4px}

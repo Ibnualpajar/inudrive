@@ -182,6 +182,7 @@ function askName(users, old = '') {
 async function load(msgs) {
   screen('loading');
   items = []; dirs = [];
+  $('#report').hidden = true;
   for (const m of msgs ?? await tg.list()) {
     if (!m.text.startsWith('TD1.')) continue;
     try {
@@ -288,6 +289,7 @@ function render() {
   for (const h of grid.querySelectorAll('.day'))
     if (selecting && h.members.every(i => selected.has(i.id))) h.dataset.check = '✓';
   grid.classList.toggle('selecting', selecting);
+  backupInfo();
   $('#empty').hidden = shown.length + albums.length > 0;
   $('#empty').textContent = tab === 'trash' ? 'Sampah kosong.' : tab === 'fav' ? 'Belum ada favorit.' : 'Belum ada file.';
 }
@@ -387,8 +389,26 @@ async function upload(files) {
   let lock;
   try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   const folder = tab === 'albums' ? cwd : '', failed = [];
+  $('#report').hidden = true;
+
+  // Pisahkan yang baru dari yang sudah dibackup (termasuk yang ada di Sampah)
+  const hashes = new Set(items.map(i => i.h).filter(Boolean));
+  const legacy = new Set(items.filter(i => !i.h).map(i => `${i.n}|${i.s}`));
+  const fresh = [];
+  let skipped = 0;
   for (const [i, file] of files.entries()) {
-    const label = `${i + 1}/${files.length} ${file.name}`;
+    status(`Memeriksa ${i + 1}/${files.length}`);
+    try {
+      const h = await C.fingerprint(file);
+      if (hashes.has(h) || legacy.has(`${clip(file.name, 200)}|${file.size}`)) { skipped++; continue; }
+      hashes.add(h);
+      fresh.push({ file, h });
+    } catch (e) { failed.push({ file, why: errText(e) }); }
+  }
+
+  let done = 0;
+  for (const [i, { file, h }] of fresh.entries()) {
+    const label = `${i + 1}/${fresh.length} (baru) ${file.name}`;
     try {
       if (!file.size) throw new Error('file kosong');
       if (file.size > MAX_SIZE) throw new Error('lebih dari 2000 MB');
@@ -396,18 +416,40 @@ async function upload(files) {
       const prefix = C.rand(8);
       const thumb = await makeThumb(file);
       const sealed = thumb ? await C.sealBlock(key, prefix, 0, thumb) : new Uint8Array(0);
-      const meta = { n: clip(file.name, 200), m: clip(file.type || 'application/octet-stream', 80), s: file.size, f: folder, t: sealed.length, p: C.b64(prefix), d: Date.now(), c: file.lastModified };
+      const meta = { n: clip(file.name, 200), m: clip(file.type || 'application/octet-stream', 80), s: file.size, f: folder, t: sealed.length, p: C.b64(prefix), d: Date.now(), c: file.lastModified, h };
       const size = C.sealedSize(file.size, sealed.length);
       const id = await tg.sendFile(C.encryptStream(key, prefix, file, sealed), size, 'TD1.' + await C.sealText(key, meta),
-        done => status(`Mengunggah ${label} · ${Math.round(done / size * 100)}%`));
+        sent => status(`Mengunggah ${label} · ${Math.round(sent / size * 100)}%`));
       items.push({ id, ...meta });
+      done++;
       if (thumb) thumbUrls.set(id, URL.createObjectURL(new Blob([thumb], { type: 'image/jpeg' })));
       render();
-    } catch (e) { console.error(e); failed.push(`${file.name}: ${errText(e)}`); }
+    } catch (e) { console.error(e); failed.push({ file, why: errText(e) }); }
   }
   status();
   lock?.release();
-  if (failed.length) alert('Gagal diunggah:\n' + failed.join('\n'));
+  report(done, skipped, failed);
+}
+
+function report(done, skipped, failed) {
+  const box = $('#report');
+  const text = document.createElement('p');
+  text.textContent = `✅ ${done} baru dibackup · ⏭️ ${skipped} sudah ada` + (failed.length ? ` · ⚠️ ${failed.length} gagal (${failed[0].why})` : '');
+  const nodes = [text];
+  if (failed.length) nodes.push(userButton('Coba lagi', () => exclusive(upload)(failed.map(f => f.file))));
+  nodes.push(userButton('Tutup', () => { box.hidden = true; }));
+  box.replaceChildren(...nodes);
+  box.hidden = false;
+  render();
+}
+// Info backup terakhir, diingatkan setelah 7 hari
+function backupInfo() {
+  const info = $('#backup-info');
+  info.hidden = tab !== 'photos' || selecting;
+  if (!items.length) return void (info.textContent = 'Belum ada backup.');
+  const last = items.reduce((m, i) => Math.max(m, i.d), 0);
+  const late = Date.now() - last > 7 * 86400000;
+  info.textContent = `${late ? '⏰ Waktunya backup · ' : '☁️ '}Backup terakhir: ${dayLabel(last)} · ${items.length} file tersimpan`;
 }
 
 async function fetchFile(it, onProgress, alive = () => true) {
