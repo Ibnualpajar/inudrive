@@ -1,0 +1,42 @@
+/* Font Awesome Free 7 (ikon yang dipakai saja) */
+@font-face{font-family:'fa';font-weight:900;font-display:block;src:url(fa-solid-900.woff2) format('woff2')}
+.fa{display:inline-block;font:normal 900 1em/1 'fa';-webkit-font-smoothing:antialiased}
+.fa-backward-step::before{content:"\f048"}
+.fa-chevron-left::before{content:"\f053"}
+.fa-circle-check::before{content:"\f058"}
+.fa-circle-user::before{content:"\f2bd"}
+.fa-circle-xmark::before{content:"\f057"}
+.fa-clock::before{content:"\f017"}
+.fa-cloud::before{content:"\f0c2"}
+.fa-cloud-arrow-up::before{content:"\f0ee"}
+.fa-download::before{content:"\f019"}
+.fa-file-lines::before{content:"\f15c"}
+.fa-film::before{content:"\f008"}
+.fa-folder::before{content:"\f07b"}
+.fa-folder-open::before{content:"\f07c"}
+.fa-folder-plus::before{content:"\f65e"}
+.fa-forward-step::before{content:"\f051"}
+.fa-gear::before{content:"\f013"}
+.fa-image::before{content:"\f03e"}
+.fa-images::before{content:"\f302"}
+.fa-lock::before{content:"\f023"}
+.fa-magnifying-glass::before{content:"\f002"}
+.fa-music::before{content:"\f001"}
+.fa-pause::before{content:"\f04c"}
+.fa-pen::before{content:"\f304"}
+.fa-play::before{content:"\f04b"}
+.fa-right-from-bracket::before{content:"\f2f5"}
+.fa-rotate::before{content:"\f2f1"}
+.fa-star::before{content:"\f005"}
+.fa-stop::before{content:"\f04d"}
+.fa-trash::before{content:"\f1f8"}
+.fa-trash-arrow-up::before{content:"\f829"}
+.fa-trash-can::before{content:"\f2ed"}
+.fa-triangle-exclamation::before{content:"\f071"}
+.fa-user-pen::before{content:"\f4ff"}
+.fa-user-plus::before{content:"\f234"}
+.fa-wand-magic-sparkles::before{content:"\e2ca"}
+.fa-xmark::before{content:"\f00d"}
+.fa-ellipsis::before{content:"\f141"}
+.fa-layer-group::before{content:"\f5fd"}
+.fa-heart::before{content:"\f004"}

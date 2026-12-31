@@ -72,7 +72,7 @@ function schedule(s) {
 }
 function label() {
   $('#ss-value').textContent = `${String(Number($('#ss-speed').value)).replace('.', ',')} detik`;
-  $('#ss-play').textContent = state?.playing ? '⏸' : '▶';
+  $('#ss-play i').className = `fa fa-${state?.playing ? 'pause' : 'play'}`;
 }
 
 $('#ss-close').onclick = close;

@@ -17,7 +17,7 @@ struct Failure: LocalizedError {
 struct TeleDriveApp: App {
     var body: some Scene {
         WindowGroup {
-            Web().ignoresSafeArea().preferredColorScheme(.dark)
+            Web().ignoresSafeArea()
         }
     }
 }
@@ -33,7 +33,7 @@ struct Web: UIViewRepresentable {
         web.uiDelegate = context.coordinator
         web.navigationDelegate = context.coordinator
         web.isOpaque = false
-        web.backgroundColor = UIColor(red: 0.067, green: 0.078, blue: 0.094, alpha: 1)
+        web.backgroundColor = .systemBackground
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.load(URLRequest(url: home))
         return web

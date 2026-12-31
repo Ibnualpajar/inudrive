@@ -139,9 +139,11 @@ async function setupAdmin(admin) {
   await adminPanel();
 }
 
-function userButton(text, onclick) {
+const fa = name => Object.assign(document.createElement('i'), { className: `fa fa-${name}`, ariaHidden: 'true' });
+function userButton(text, onclick, icon) {
   const b = document.createElement('button');
   b.textContent = text;
+  if (icon) b.prepend(fa(icon), ' ');
   b.onclick = onclick;
   return b;
 }
@@ -161,7 +163,7 @@ async function adminPanel() {
     const row = document.createElement('div');
     row.className = 'user';
     const name = document.createElement('b'), info = document.createElement('small');
-    name.textContent = `👤 ${u.name}`;
+    name.append(fa('circle-user'), ` ${u.name}`);
     info.textContent = `${files.length} file · ${fmt(files.reduce((n, f) => n + f.size, 0))} · ${active ? 'aktif' : 'belum punya kata sandi'}`;
     row.append(name, info,
       userButton('Ganti nama', guard(async () => {
@@ -170,14 +172,14 @@ async function adminPanel() {
         screen('loading');
         await tg.renameDrive(u.id, n);
         await adminPanel();
-      })),
+      }), 'pen'),
       userButton('Hapus', guard(async () => {
         const typed = prompt(`SEMUA file "${u.name}" akan hilang permanen.\nKetik nama user untuk menghapus:`);
         if (typed !== u.name) return;
         screen('loading');
         await tg.deleteDrive(u.id);
         await adminPanel();
-      })));
+      }), 'trash-can'));
     if (!active) row.append(userButton('Buat sandi', guard(async () => {
       const pass = await newPassword(u.name, await readLocks(drives));
       await writeKey(u.id, pass);
@@ -245,7 +247,7 @@ const fmt = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' K
 const parent = p => p.split('/').slice(0, -1).join('/');
 
 const taken = i => i.c || i.d;
-const icon = m => m.startsWith('video/') ? '🎬' : m.startsWith('audio/') ? '🎵' : m.startsWith('image/') ? '🖼️' : '📄';
+const icon = m => m.startsWith('video/') ? 'film' : m.startsWith('audio/') ? 'music' : m.startsWith('image/') ? 'image' : 'file-lines';
 function dayLabel(ts) {
   const d = new Date(ts), now = new Date();
   const diff = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / 86400000);
@@ -271,29 +273,33 @@ function el(tag, cls, text) {
 function render() {
   const q = $('#search').value.trim().toLowerCase();
   const inAlbum = tab === 'albums' && !!cwd;
-  $('#back').hidden = !(inAlbum || smart) || selecting;
-  $('#where').textContent = selecting ? `${selected.size} dipilih` : smart ? `✨ ${smart.label}` : inAlbum ? cwd.split('/').pop()
-    : { photos: profile, albums: 'Album', fav: 'Favorit', trash: 'Sampah' }[tab];
+  const inSub = ['fav', 'trash', 'recent'].includes(tab);
+  const home = tab === 'albums' && !cwd && !smart && !q;
+  $('#back').hidden = !(inAlbum || smart || inSub) || selecting;
+  $('#where').textContent = selecting ? `${selected.size} dipilih` : smart ? smart.label : inAlbum ? cwd.split('/').pop()
+    : { photos: 'Perpustakaan', albums: 'Koleksi', fav: 'Favorit', trash: 'Sampah', recent: 'Baru Disimpan' }[tab];
   $('#top-actions').hidden = selecting;
   $('#sel-cancel').hidden = !selecting;
-  $('#mkdir').hidden = tab !== 'albums';
-  $('#add').hidden = selecting || tab === 'trash';
+  $('#sel-all').hidden = !selecting;
   $('#tabs').hidden = selecting;
+  $('#mkdir').hidden = tab !== 'albums' || !!smart;
+  $('#add').hidden = tab !== 'photos';
+  $('#select').hidden = home;
   $('#selbar').hidden = !selecting;
   $('#selbar').dataset.mode = tab === 'trash' ? 'trash' : 'normal';
   for (const b of $('#selbar').querySelectorAll('button')) b.disabled = !selected.size;
-  for (const b of $('#tabs').children) b.classList.toggle('on', b.dataset.tab === tab);
+  for (const b of $('#tabs').querySelectorAll('[data-tab]')) b.classList.toggle('on', (b.dataset.tab === 'photos') === (tab === 'photos'));
 
   const grid = $('#grid');
   grid.replaceChildren();
   observer.disconnect();
 
-  const albums = tab === 'albums' && !q ? folderPaths().filter(p => parent(p) === cwd) : [];
+  const albums = tab === 'albums' && !q && !smart && cwd ? folderPaths().filter(p => parent(p) === cwd) : [];
   if (!selecting) for (const p of albums) {
     const card = el('button', 'album');
     const inside = items.filter(i => !i.x && (i.f === p || i.f.startsWith(p + '/'))).sort((a, b) => taken(b) - taken(a));
     const cover = el('div', 'cover tile');
-    cover.append(el('span', '', '📁'));
+    cover.append(el('span', 'fa fa-folder'));
     cover.item = inside.find(i => i.t);
     if (cover.item) thumbUrls.has(cover.item.id) ? paint(cover, thumbUrls.get(cover.item.id)) : observer.observe(cover);
     card.append(cover, el('b', '', p.split('/').pop()), el('small', '', `${inside.length} item`));
@@ -306,11 +312,12 @@ function render() {
     .filter(i => q ? i.n.toLowerCase().includes(q) || i.f.toLowerCase().includes(q) : tab !== 'albums' || (cwd && i.f === cwd))
     .sort((a, b) => taken(b) - taken(a));
   if (smart) shown = smart.ids.map(id => items.find(i => i.id === id && !i.x)).filter(Boolean);
+  if (tab === 'recent' && !smart) shown.sort((a, b) => b.d - a.d).splice(100);
 
   let day = '', group = [];
   for (const it of shown) {
     const label = dayLabel(taken(it));
-    if (!smart && label !== day) {
+    if (!smart && tab !== 'recent' && label !== day) {
       day = label;
       const members = group = [];
       const head = el('button', 'day', label);
@@ -336,16 +343,54 @@ function render() {
   for (const h of grid.querySelectorAll('.day'))
     if (selecting && h.members.every(i => selected.has(i.id))) h.dataset.check = '✓';
   grid.classList.toggle('selecting', selecting);
+  grid.classList.toggle('collections', home);
+  if (home) collections(grid);
+  const allPicked = shown.length > 0 && shown.every(i => selected.has(i.id));
+  $('#sel-all').textContent = allPicked ? 'Batal semua' : 'Pilih semua';
+  $('#sel-all').disabled = !shown.length;
   backupInfo();
   backupOptions();
-  $('#slideshow').hidden = tab === 'trash' || (tab === 'albums' && !cwd && !smart);
+  $('#slideshow').style.visibility = tab === 'trash' || home ? 'hidden' : '';
   smartChips();
-  $('#empty').hidden = shown.length + albums.length > 0;
+  $('#empty').hidden = home || shown.length + albums.length > 0;
   $('#empty').textContent = tab === 'trash' ? 'Sampah kosong.' : tab === 'fav' ? 'Belum ada favorit.' : 'Belum ada file.';
+}
+function card(label, ic, cover, onclick) {
+  const c = el('button', 'card');
+  c.append(el('span', `fa fa-${ic}`), el('b', '', label));
+  c.item = cover;
+  c.onclick = () => { onclick(); scrollTo(0, 0); };
+  if (cover?.t) thumbUrls.has(cover.id) ? paint(c, thumbUrls.get(cover.id)) : observer.observe(c);
+  return c;
+}
+function collections(grid) {
+  const live = items.filter(i => !i.x).sort((a, b) => taken(b) - taken(a));
+  const go = next => () => { tab = next; render(); };
+  const section = (title, cards) => {
+    if (!cards.length) return;
+    const row = el('div', 'row');
+    row.append(...cards);
+    grid.append(el('h2', '', title), row);
+  };
+  const months = new Map();
+  for (const i of live.filter(i => i.t)) {
+    const m = new Date(taken(i)).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+    if (!months.has(m)) months.set(m, []);
+    months.get(m).push(i);
+  }
+  section('Memori', [...months].slice(0, 12).map(([m, list]) =>
+    card(m, 'images', list[0], () => { smart = { label: m, ids: list.map(i => i.id) }; render(); })));
+  section('Dipin', [
+    card('Favorit', 'heart', live.find(i => i.v && i.t), go('fav')),
+    card('Baru Disimpan', 'clock', [...live].sort((a, b) => b.d - a.d).find(i => i.t), go('recent')),
+    card('Sampah', 'trash-can', null, go('trash'))
+  ]);
+  section('Album', folderPaths().filter(p => !parent(p)).map(p =>
+    card(p, 'folder', live.find(i => i.t && (i.f === p || i.f.startsWith(p + '/'))), () => { cwd = p; render(); })));
 }
 function tile(ic, name) {
   const t = el('button', 'tile');
-  t.append(el('span', '', ic), el('small', '', name));
+  t.append(el('span', `fa fa-${ic}`), el('small', '', name));
   return t;
 }
 function toggle(it) {
@@ -466,11 +511,11 @@ function smartSearch(label, spec) {
 }
 function smartChips() {
   const box = $('#smart');
-  box.hidden = tab !== 'albums' || !!cwd || selecting;
+  box.hidden = tab !== 'albums' || !!cwd || !!smart || selecting || !!$('#search').value.trim();
   if (box.childElementCount) return;
   for (const g of ai.groups) {
     const title = document.createElement('h2'), row = document.createElement('div');
-    title.textContent = `✨ ${g.title}`;
+    title.textContent = g.title;
     row.append(...g.labels.map(l => userButton(l, () => smartSearch(l, ai.category(l)))));
     box.append(title, row);
   }
@@ -603,7 +648,7 @@ async function upload(files) {
 function report(done, skipped, failed) {
   const box = $('#report');
   const text = document.createElement('p');
-  text.textContent = `✅ ${done} baru dibackup · ⏭️ ${skipped} sudah ada` + (failed.length ? ` · ⚠️ ${failed.length} gagal (${failed[0].why})` : '');
+  text.append(fa(failed.length ? 'triangle-exclamation' : 'circle-check'), ` ${done} baru dibackup · ${skipped} sudah ada` + (failed.length ? ` · ${failed.length} gagal (${failed[0].why})` : ''));
   const nodes = [text];
   if (failed.length) nodes.push(userButton('Coba lagi', () => exclusive(upload)(failed.map(f => f.file))));
   nodes.push(userButton('Tutup', () => { box.hidden = true; }));
@@ -658,7 +703,7 @@ async function autoBackup() {
 }
 function backupOptions() {
   const box = $('#backup-options');
-  box.hidden = !native || tab !== 'photos' || selecting;
+  box.hidden = !native;
   for (const input of box.querySelectorAll('input')) input.checked = option(input.dataset.option);
 }
 
@@ -682,13 +727,13 @@ function backupInfo() {
     if (scanError) return info.replaceChildren(scanError);
     if (!gallery) return info.replaceChildren('Memindai galeri…');
     const n = pending().length;
-    if (!n) return info.replaceChildren('✅ Semua foto di galeri sudah dibackup');
-    return info.replaceChildren(`☁️ ${n} belum dibackup `, userButton('Backup sekarang', backupGallery));
+    if (!n) return info.replaceChildren(fa('circle-check'), ' Semua foto di galeri sudah dibackup');
+    return info.replaceChildren(fa('cloud-arrow-up'), ` ${n} belum dibackup `, userButton('Backup sekarang', backupGallery));
   }
-  if (!items.length) return void (info.textContent = 'Belum ada backup.');
+  if (!items.length) return void (info.replaceChildren(fa('cloud'), ' Belum ada backup.'));
   const last = items.reduce((m, i) => Math.max(m, i.d), 0);
   const late = Date.now() - last > 7 * 86400000;
-  info.textContent = `${late ? '⏰ Waktunya backup · ' : '☁️ '}Backup terakhir: ${dayLabel(last)} · ${items.length} file tersimpan`;
+  info.replaceChildren(fa(late ? 'clock' : 'cloud'), ` ${late ? 'Waktunya backup · ' : ''}Backup terakhir: ${dayLabel(last)} · ${items.length} file tersimpan`);
 }
 
 async function fetchFile(it, onProgress, alive = () => true) {
@@ -727,7 +772,7 @@ async function view(it) {
 }
 function header(it) {
   $('#v-name').textContent = `${it.n} · ${dayLabel(taken(it))} · ${fmt(it.s)}`;
-  $('#v-fav').textContent = it.v ? '★ Favorit' : '☆ Favorit';
+  $('#v-fav').classList.toggle('on', !!it.v);
   $('#viewer').dataset.mode = it.x ? 'trash' : 'normal';
 }
 function closeViewer() {
@@ -804,7 +849,7 @@ async function prepare(list) {
     files.push(new File([blob], it.n, { type: it.m }));
   }
   const b = $('#ready');
-  b.textContent = `⬇︎ Simpan ${files.length} file`;
+  b.replaceChildren(fa('download'), ` Simpan ${files.length} file`);
   b.hidden = false;
   b.onclick = guard(async () => { b.hidden = true; await save(files); });
 }
@@ -848,8 +893,18 @@ $('#backup-options').onchange = e => {
 };
 $('#stop').onclick = () => { stopRequested = true; $('#stop').hidden = true; };
 $('#back').onclick = () => {
-  if (smart) { smart = null; $('#search').value = ''; } else cwd = parent(cwd);
+  if (smart) { smart = null; closeSearch(); }
+  else if (cwd) cwd = parent(cwd);
+  else tab = 'albums';
   render();
+};
+function closeSearch() {
+  $('#search').value = '';
+  $('#searchbar').hidden = true;
+}
+$('#open-search').onclick = () => {
+  if ($('#searchbar').hidden) { $('#searchbar').hidden = false; scrollTo(0, 0); $('#search').focus(); }
+  else { closeSearch(); smart = null; render(); }
 };
 $('#smart-search').onclick = () => {
   const q = $('#search').value.trim();
@@ -862,9 +917,15 @@ $('#close-settings').onclick = () => { $('#settings').hidden = true; };
 $('#search').oninput = () => { smart = null; render(); };
 $('#select').onclick = () => { selecting = true; render(); };
 $('#sel-cancel').onclick = stopSelect;
+$('#sel-all').onclick = () => {
+  const allPicked = shown.every(i => selected.has(i.id));
+  shown.forEach(i => allPicked ? selected.delete(i.id) : selected.add(i.id));
+  render();
+};
 $('#tabs').onclick = e => {
-  const b = e.target.closest('button');
+  const b = e.target.closest('button[data-tab]');
   if (!b) return;
+  closeSearch();
   tab = b.dataset.tab; cwd = ''; smart = null; $('#search').value = '';
   render(); scrollTo(0, 0);
 };

@@ -6,16 +6,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://*.web.telegram.org https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self'; img-src 'self' blob:; media-src blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="TeleDrive">
-<meta name="theme-color" content="#111418">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
 <title>TeleDrive Web</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="fa.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<section id="loading" class="screen"><p>Menghubungkan…</p></section>
+<section id="loading" class="screen"><div class="logo"><i class="fa fa-cloud" aria-hidden="true"></i></div><div class="spinner"></div><p>Menghubungkan…</p></section>
 
 <form id="setup" class="screen" hidden>
+  <div class="logo"><i class="fa fa-cloud" aria-hidden="true"></i></div>
   <h1>TeleDrive Web</h1>
   <p>Isi API ID dan API hash dari my.telegram.org → API development tools.</p>
   <input id="api-id" inputmode="numeric" placeholder="API ID" autocomplete="off" required>
@@ -27,12 +30,13 @@
 <section id="admin" class="screen" hidden>
   <h1>Kelola user</h1>
   <div id="users"></div>
-  <button id="add-user" class="primary">＋ User baru</button>
-  <button id="a-exit">Selesai (kunci admin)</button>
-  <button id="a-logout">Keluar dari Telegram</button>
+  <button id="add-user" class="primary"><i class="fa fa-user-plus" aria-hidden="true"></i><span>User baru</span></button>
+  <button id="a-exit"><i class="fa fa-lock" aria-hidden="true"></i><span>Selesai, kunci Admin</span></button>
+  <button id="a-logout"><i class="fa fa-right-from-bracket" aria-hidden="true"></i><span>Keluar dari Telegram</span></button>
 </section>
 
 <form id="prompt" class="screen" hidden>
+  <div class="logo"><i class="fa fa-lock" aria-hidden="true"></i></div>
   <h1 id="p-title"></h1>
   <p id="p-hint"></p>
   <input id="p-input" autocapitalize="off" spellcheck="false">
@@ -41,80 +45,82 @@
 
 <main id="drive" class="screen" hidden>
   <header>
-    <button id="back" aria-label="Kembali">‹</button>
-    <button id="sel-cancel" aria-label="Batal">✕</button>
-    <h1 id="where">TeleDrive</h1>
+    <button id="back" aria-label="Kembali"><i class="fa fa-chevron-left" aria-hidden="true"></i></button>
+    <button id="sel-cancel" aria-label="Batal"><i class="fa fa-xmark" aria-hidden="true"></i></button>
+    <h1 id="where">Perpustakaan</h1>
+    <button id="sel-all">Pilih semua</button>
     <div id="top-actions">
-      <button id="mkdir">+ Album</button>
       <button id="select">Pilih</button>
-      <button id="reload" aria-label="Muat ulang">↻</button>
-      <button id="switch" aria-label="Kunci">🔒</button>
-      <button id="open-settings" aria-label="Pengaturan">⚙️</button>
+      <button id="mkdir" aria-label="Album baru"><i class="fa fa-folder-plus" aria-hidden="true"></i></button>
+      <label id="add" aria-label="Backup"><i class="fa fa-cloud-arrow-up" aria-hidden="true"></i><input id="file" type="file" multiple></label>
+      <button id="open-settings" aria-label="Pengaturan"><i class="fa fa-ellipsis" aria-hidden="true"></i></button>
     </div>
   </header>
-  <input id="search" type="search" placeholder="Cari foto, file, atau album">
-  <div id="tools">
-    <button id="smart-search">✨ Cari pintar</button>
-    <button id="slideshow">▶ Slideshow</button>
+  <p id="backup-info" hidden></p>
+  <div id="searchbar" hidden>
+    <div class="search"><i class="fa fa-magnifying-glass" aria-hidden="true"></i><input id="search" type="search" placeholder="Cari foto, file, atau album"></div>
+    <button id="smart-search"><i class="fa fa-wand-magic-sparkles" aria-hidden="true"></i><span>Cari pintar</span></button>
   </div>
   <p id="status" hidden></p>
-  <div id="smart" hidden></div>
-  <p id="backup-info" hidden></p>
-  <div id="backup-options" hidden>
-    <label><input type="checkbox" data-option="auto"> Backup otomatis saat dibuka</label>
-    <label><input type="checkbox" data-option="wifi"> Hanya Wi-Fi</label>
-  </div>
-  <button id="stop" hidden>⏹ Hentikan setelah file ini</button>
+  <button id="stop" hidden><i class="fa fa-stop" aria-hidden="true"></i><span>Hentikan setelah file ini</span></button>
   <div id="report" hidden></div>
   <div id="grid"></div>
-  <p id="empty">Belum ada file.</p>
-  <label id="add" class="primary">＋ Backup<input id="file" type="file" multiple></label>
+  <div class="blank"><i class="fa fa-images" aria-hidden="true"></i><p id="empty">Belum ada file.</p></div>
+  <div id="smart" hidden></div>
   <button id="ready" class="primary" hidden></button>
-  <nav id="tabs" class="bar">
-    <button data-tab="photos"><i>🖼️</i>Foto</button>
-    <button data-tab="albums"><i>📁</i>Album</button>
-    <button data-tab="fav"><i>⭐</i>Favorit</button>
-    <button data-tab="trash"><i>🗑️</i>Sampah</button>
+  <nav id="tabs">
+    <button id="slideshow" class="glass round" aria-label="Slideshow"><i class="fa fa-play" aria-hidden="true"></i></button>
+    <div class="glass pill">
+      <button data-tab="photos"><i class="fa fa-images" aria-hidden="true"></i>Perpustakaan</button>
+      <button data-tab="albums"><i class="fa fa-layer-group" aria-hidden="true"></i>Koleksi</button>
+    </div>
+    <button id="open-search" class="glass round" aria-label="Cari"><i class="fa fa-magnifying-glass" aria-hidden="true"></i></button>
   </nav>
-  <div id="selbar" class="bar" hidden>
-    <button id="b-save" class="n"><i>⬇️</i>Simpan</button>
-    <button id="b-fav" class="n"><i>⭐</i>Favorit</button>
-    <button id="b-move" class="n"><i>📁</i>Pindah</button>
-    <button id="b-trash" class="n"><i>🗑️</i>Hapus</button>
-    <button id="b-restore" class="t"><i>♻️</i>Pulihkan</button>
-    <button id="b-delete" class="t"><i>❌</i>Hapus permanen</button>
+  <div id="selbar" class="bar glass" hidden>
+    <button id="b-save" class="n"><i class="fa fa-download" aria-hidden="true"></i>Simpan</button>
+    <button id="b-fav" class="n"><i class="fa fa-heart" aria-hidden="true"></i>Favorit</button>
+    <button id="b-move" class="n"><i class="fa fa-folder-open" aria-hidden="true"></i>Pindah</button>
+    <button id="b-trash" class="n"><i class="fa fa-trash-can" aria-hidden="true"></i>Hapus</button>
+    <button id="b-restore" class="t"><i class="fa fa-trash-arrow-up" aria-hidden="true"></i>Pulihkan</button>
+    <button id="b-delete" class="t"><i class="fa fa-circle-xmark" aria-hidden="true"></i>Hapus permanen</button>
   </div>
 </main>
 
 <div id="settings" hidden>
-  <header><button id="close-settings">‹</button><h1>Penyimpanan di HP</h1></header>
+  <header><button id="close-settings" aria-label="Kembali"><i class="fa fa-chevron-left" aria-hidden="true"></i></button><h1>Pengaturan</h1></header>
+  <div id="backup-options" hidden>
+    <label><span>Backup otomatis saat dibuka</span><input type="checkbox" class="switch" data-option="auto"></label>
+    <label><span>Hanya Wi-Fi</span><input type="checkbox" class="switch" data-option="wifi"></label>
+  </div>
+  <div class="actions"><button id="reload"><i class="fa fa-rotate" aria-hidden="true"></i><span>Sinkronkan</span></button><button id="switch"><i class="fa fa-lock" aria-hidden="true"></i><span>Kunci</span></button></div>
+  <h2>Penyimpanan di HP</h2>
   <p id="storage-total"></p>
   <div id="stores"></div>
   <p class="note">Menghapus cache tidak menghapus file di Telegram. Semuanya akan diunduh atau dibuat lagi saat dibutuhkan.</p>
-  <button id="logout">Keluar dari Telegram</button>
+  <button id="logout"><i class="fa fa-right-from-bracket" aria-hidden="true"></i><span>Keluar dari Telegram</span></button>
 </div>
 
 <div id="show" hidden>
   <img id="ss-img" alt="">
-  <header class="ss-ui"><button id="ss-close">✕</button><span id="ss-count"></span></header>
+  <header class="ss-ui"><button id="ss-close" aria-label="Tutup slideshow"><i class="fa fa-xmark" aria-hidden="true"></i></button><span id="ss-count"></span></header>
   <footer class="ss-ui">
-    <div><button id="ss-prev" aria-label="Sebelumnya">⏮</button><button id="ss-play" aria-label="Putar atau jeda">⏸</button><button id="ss-next" aria-label="Berikutnya">⏭</button></div>
+    <div><button id="ss-prev" aria-label="Sebelumnya"><i class="fa fa-backward-step" aria-hidden="true"></i></button><button id="ss-play" aria-label="Putar atau jeda"><i class="fa fa-pause" aria-hidden="true"></i></button><button id="ss-next" aria-label="Berikutnya"><i class="fa fa-forward-step" aria-hidden="true"></i></button></div>
     <label class="speed"><input id="ss-speed" type="range" min="0.5" max="5" step="0.5"><span id="ss-value"></span></label>
     <label><input id="ss-hd" type="checkbox"> Kualitas penuh</label>
   </footer>
 </div>
 
 <div id="viewer" hidden>
-  <header><button id="v-close">‹</button><span id="v-name"></span></header>
+  <header><button id="v-close" aria-label="Tutup"><i class="fa fa-chevron-left" aria-hidden="true"></i></button><span id="v-name"></span></header>
   <div id="v-body"></div>
   <footer>
-    <button id="v-save" class="primary">Simpan</button>
-    <button id="v-fav" class="n">☆ Favorit</button>
-    <button id="v-move" class="n">Pindah</button>
-    <button id="v-rename" class="n">Nama</button>
-    <button id="v-trash" class="n">Hapus</button>
-    <button id="v-restore" class="t">Pulihkan</button>
-    <button id="v-delete" class="t">Hapus permanen</button>
+    <button id="v-save"><i class="fa fa-download" aria-hidden="true"></i><span>Simpan</span></button>
+    <button id="v-fav" class="n"><i class="fa fa-heart" aria-hidden="true"></i><span>Favorit</span></button>
+    <button id="v-move" class="n"><i class="fa fa-folder-open" aria-hidden="true"></i><span>Pindah</span></button>
+    <button id="v-rename" class="n"><i class="fa fa-pen" aria-hidden="true"></i><span>Nama</span></button>
+    <button id="v-trash" class="n"><i class="fa fa-trash-can" aria-hidden="true"></i><span>Hapus</span></button>
+    <button id="v-restore" class="t"><i class="fa fa-trash-arrow-up" aria-hidden="true"></i><span>Pulihkan</span></button>
+    <button id="v-delete" class="t"><i class="fa fa-circle-xmark" aria-hidden="true"></i><span>Hapus</span></button>
   </footer>
 </div>
 <script type="module" src="app.js"></script>
