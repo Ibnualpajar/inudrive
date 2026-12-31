@@ -1,9 +1,11 @@
 import * as C from './crypto.js';
 import * as tg from './tg.js';
+import * as cache from './cache.js';
 
 const $ = s => document.querySelector(s);
 const MAX_SIZE = 2000 * 1024 * 1024;
 let key, items = [], dirs = [], cwd = '', thumbUrls = new Map(), current = null;
+let driveId, stopRequested = false;
 let profile = '', tab = 'photos', selecting = false, shown = [];
 const selected = new Set();
 const screen = id => document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== id);
@@ -45,29 +47,47 @@ async function connect(apiId, apiHash) {
 // Profil "Admin" hanya mengelola user dan tidak pernah menampilkan file
 const ADMIN = 'Admin';
 
-async function enter() {
+async function fetchLocks() {
   const drives = await tg.listDrives();
   const admin = drives.find(d => d.name === ADMIN);
-  if (!admin) return setupAdmin();
+  const locks = admin ? await readLocks(drives) : [];
+  if (locks.some(l => l.drive.name === ADMIN)) await cache.set('locks', locks);
+  return { admin, locks };
+}
+
+async function enter() {
   $('#loading p').textContent = 'Memuat…';
   screen('loading');
-  const locks = await readLocks(drives);
-  if (!locks.some(l => l.drive.name === ADMIN)) return setupAdmin(admin);
-
+  let locks = await cache.get('locks'), fresh = false;
+  if (!locks) {
+    const got = await fetchLocks();
+    if (!got.locks.some(l => l.drive.name === ADMIN)) return setupAdmin(got.admin);
+    locks = got.locks; fresh = true;
+  }
   let hint = '', found;
   while (!found) {
     const pass = await ask('Masukkan kata sandi', { type: 'password', hint, auto: 'current-password' });
     $('#loading p').textContent = 'Memeriksa kata sandi…';
     found = await match(locks, pass);
+    // tidak cocok dengan cache: mungkin ada user baru
+    if (!found && !fresh) {
+      const got = await fetchLocks();
+      if (!got.locks.some(l => l.drive.name === ADMIN)) return setupAdmin(got.admin);
+      locks = got.locks; fresh = true;
+      found = await match(locks, pass);
+    }
     hint = 'Kata sandi salah.';
   }
   key = found.key;
   profile = found.drive.name;
-  tg.openDrive(found.drive.id);
+  driveId = found.drive.id;
+  tg.openDrive(driveId);
   if (profile === ADMIN) return adminPanel();
   $('#loading p').textContent = `Membuka ${profile}…`;
-  await load();
-  await scan();
+  if (await load()) {
+    await scan();
+    autoBackup();
+  }
 }
 
 async function readLocks(drives) {
@@ -124,6 +144,7 @@ function userButton(text, onclick) {
 }
 
 async function adminPanel() {
+  await cache.del('locks'); // daftar user bisa berubah
   screen('loading');
   $('#loading p').textContent = 'Memuat daftar user…';
   const drives = await tg.listDrives();
@@ -180,20 +201,41 @@ function askName(users, old = '') {
   return n;
 }
 
-async function load(msgs) {
-  screen('loading');
-  items = []; dirs = [];
-  $('#report').hidden = true;
-  for (const m of msgs ?? await tg.list()) {
+async function apply(msgs) {
+  const files = [], folders = [];
+  for (const m of msgs) {
     if (!m.text.startsWith('TD1.')) continue;
     try {
       const meta = await C.openText(key, m.text.slice(4));
-      if (meta.k === 'dir') dirs.push({ id: m.id, path: meta.n });
-      else if (m.isFile) items.push({ id: m.id, ...meta });
+      if (meta.k === 'dir') folders.push({ id: m.id, path: meta.n });
+      else if (m.isFile) files.push({ id: m.id, ...meta });
     } catch { /* bukan milik kata sandi ini */ }
   }
+  items = files; dirs = folders;
   screen('drive');
   render();
+}
+
+// Mengembalikan true kalau daftar sudah sama dengan Telegram
+async function load() {
+  const name = `list:${driveId}`;
+  $('#report').hidden = true;
+  const cached = await cache.get(name);
+  busy = true;
+  try {
+    if (cached) { await apply(cached); status('Menyinkronkan…'); }
+    else screen('loading');
+    const msgs = await tg.list();
+    await cache.set(name, msgs);
+    await apply(msgs);
+    status();
+    return true;
+  } catch (e) {
+    if (!cached) { await cache.del('locks'); throw e; }
+    console.error(e);
+    status(`Gagal sinkron, menampilkan data tersimpan. ${errText(e)}`);
+    return false;
+  } finally { busy = false; }
 }
 
 const fmt = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
@@ -291,6 +333,7 @@ function render() {
     if (selecting && h.members.every(i => selected.has(i.id))) h.dataset.check = '✓';
   grid.classList.toggle('selecting', selecting);
   backupInfo();
+  backupOptions();
   $('#empty').hidden = shown.length + albums.length > 0;
   $('#empty').textContent = tab === 'trash' ? 'Sampah kosong.' : tab === 'fav' ? 'Belum ada favorit.' : 'Belum ada file.';
 }
@@ -336,14 +379,20 @@ const observer = new IntersectionObserver(es => es.forEach(e => {
 async function loadThumb(el) {
   const it = el.item;
   if (!el.isConnected) return;
-  const buf = new Uint8Array(it.t);
-  let have = 0, limit = 4096;
-  while (limit < it.t) limit *= 2;
-  for await (const d of tg.download(it.id, limit)) {
-    const take = Math.min(d.length, it.t - have);
-    buf.set(d.subarray(0, take), have);
-    have += take;
-    if (have >= it.t) break;
+  const name = `thumb:${driveId}:${it.id}`;
+  let buf = await cache.get(name);
+  if (!buf) {
+    buf = new Uint8Array(it.t);
+    let have = 0, limit = 4096;
+    while (limit < it.t) limit *= 2;
+    for await (const d of tg.download(it.id, limit)) {
+      const take = Math.min(d.length, it.t - have);
+      buf.set(d.subarray(0, take), have);
+      have += take;
+      if (have >= it.t) break;
+    }
+    if (have < it.t) throw new Error('Thumbnail tidak lengkap');
+    await cache.set(name, buf);
   }
   const plain = await C.openBlock(key, C.unb64(it.p), 0, buf);
   const url = URL.createObjectURL(new Blob([plain], { type: 'image/jpeg' }));
@@ -412,6 +461,8 @@ async function upload(files) {
   let done = 0;
   for (const [i, entry] of fresh.entries()) {
     let { src, file, h } = entry;
+    if (stopRequested) break;
+    if (src.load && !await networkOk()) { failed.push({ file: src, why: 'menunggu Wi-Fi' }); break; }
     let label = `${i + 1}/${fresh.length}`;
     try {
       if (src.load) {
@@ -433,6 +484,7 @@ async function upload(files) {
       const id = await tg.sendFile(C.encryptStream(key, prefix, file, sealed), size, 'TD1.' + await C.sealText(key, meta),
         sent => status(`Mengunggah ${label} · ${Math.round(sent / size * 100)}%`));
       items.push({ id, ...meta });
+      if (sealed.length) cache.set(`thumb:${driveId}:${id}`, sealed);
       done++;
       hashes.add(h);
       if (thumb) thumbUrls.set(id, URL.createObjectURL(new Blob([thumb], { type: 'image/jpeg' })));
@@ -490,11 +542,31 @@ async function loadAsset(id) {
     return new File(parts, info.name, { type: info.type, lastModified: info.date });
   } finally { await call('close', { id }); }
 }
+const option = name => localStorage.getItem(`td_${name}_${profile}`) === '1';
+async function networkOk() {
+  if (!native || !option('wifi')) return true;
+  try { return await call('wifi'); } catch { return false; }
+}
+async function autoBackup() {
+  if (!native || !option('auto') || !gallery || !pending().length) return;
+  if (await networkOk()) return backupGallery();
+  status('Backup otomatis menunggu Wi-Fi (kalau Wi-Fi aktif, pasang IPA versi terbaru).');
+}
+function backupOptions() {
+  const box = $('#backup-options');
+  box.hidden = !native || tab !== 'photos' || selecting;
+  for (const input of box.querySelectorAll('input')) input.checked = option(input.dataset.option);
+}
+
 function backupGallery() {
   exclusive(async () => {
   const list = pending().map(g => ({ asset: g.id, name: 'foto galeri', load: () => loadAsset(g.id) }));
+  if (!await networkOk()) return alert('Opsi "Hanya Wi-Fi" aktif. Sambungkan Wi-Fi dulu.');
+  stopRequested = false;
+  $('#stop').hidden = false;
   await call('awake', { on: true });
-  try { await upload(list); } finally { await call('awake', { on: false }); }
+  try { await upload(list); }
+  finally { $('#stop').hidden = true; stopRequested = false; await call('awake', { on: false }); }
   })();
 }
 
@@ -594,6 +666,7 @@ async function destroy(list) {
     const part = list.slice(i, i + 100);
     status(`Menghapus ${i + part.length}/${list.length}`);
     await tg.remove(part.map(x => x.id));
+    part.forEach(x => cache.del(`thumb:${driveId}:${x.id}`));
     items = items.filter(x => !part.includes(x));
     render();
   }
@@ -665,6 +738,11 @@ $('#mkdir').onclick = guard(async () => {
   dirs.push({ id, path });
   render();
 });
+$('#backup-options').onchange = e => {
+  localStorage.setItem(`td_${e.target.dataset.option}_${profile}`, e.target.checked ? '1' : '0');
+  if (e.target.dataset.option === 'auto' && e.target.checked && !busy) guard(autoBackup)();
+};
+$('#stop').onclick = () => { stopRequested = true; $('#stop').hidden = true; };
 $('#back').onclick = () => { cwd = parent(cwd); render(); };
 $('#search').oninput = render;
 $('#select').onclick = () => { selecting = true; render(); };
@@ -680,11 +758,15 @@ $('#file').onchange = e => {
   e.target.value = '';
   exclusive(upload)(files);
 };
-$('#reload').onclick = guard(async () => { await load(); });
+$('#reload').onclick = guard(async () => {
+  if (busy) return alert('Tunggu proses sebelumnya selesai.');
+  if (await load()) await scan();
+});
 $('#switch').onclick = $('#a-exit').onclick = () => location.reload();
 $('#logout').onclick = $('#a-logout').onclick = guard(async () => {
   if (!confirm('Keluar dari akun Telegram di perangkat ini?')) return;
   await tg.logout();
+  await cache.clear();
   localStorage.clear();
   location.reload();
 });

@@ -1,4 +1,5 @@
 import SwiftUI
+import Network
 import UIKit
 import WebKit
 import Photos
@@ -44,6 +45,12 @@ struct Web: UIViewRepresentable {
 @MainActor
 final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKNavigationDelegate {
     private var files: [String: URL] = [:]
+    private let monitor = NWPathMonitor()
+
+    override init() {
+        super.init()
+        monitor.start(queue: .global())
+    }
 
     // MARK: jembatan galeri (hanya untuk halaman milik kita)
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
@@ -60,6 +67,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate, WKN
             case "open": return (try await open(id), nil)
             case "read":
                 return (try read(id, offset: body["offset"] as? Int ?? 0, length: body["length"] as? Int ?? 0), nil)
+            case "wifi":
+                let path = monitor.currentPath
+                return (path.status == .satisfied && path.usesInterfaceType(.wifi) && !path.isExpensive, nil)
             case "close":
                 if let url = files.removeValue(forKey: id) { try? FileManager.default.removeItem(at: url) }
                 return (true, nil)
