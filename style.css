@@ -65,7 +65,8 @@ header h1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:
 #v-body img,#v-body video{max-width:100%;max-height:100%}
 #v-body pre{align-self:stretch;width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding-top:10px}
-#smart-search{margin:8px 12px 0;font-size:14px}
+#tools{display:flex;gap:8px;margin:8px 12px 0}
+#tools button{font-size:14px}
 #smart{margin:4px 12px}
 #smart h2{font-size:15px;margin:14px 0 6px}
 #smart div{display:flex;flex-wrap:wrap;gap:6px}
@@ -74,3 +75,15 @@ footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding-top:10
 #stores div{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card);border-radius:12px;padding:10px;margin-bottom:8px}
 #stores button{background:#2c333d}
 .note{color:var(--dim);font-size:14px}
+#show{position:fixed;inset:0;z-index:7;background:#000}
+#ss-img{width:100%;height:100%;object-fit:contain}
+#show header,#show footer{position:absolute;left:0;right:0;background:#000a}
+#show header{top:0;margin:0;padding:calc(10px + env(safe-area-inset-top)) 12px 10px}
+#show footer{bottom:0;flex-direction:column;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+#show footer div{display:flex;gap:16px}
+#show footer button{min-width:60px}
+.speed{display:flex;align-items:center;gap:10px;width:100%;max-width:420px}
+.speed input{flex:1;padding:0;background:none;border:0}
+.speed span{min-width:74px;text-align:right}
+#ss-hd{width:auto;margin-right:6px}
+#show.bare .ss-ui{display:none}

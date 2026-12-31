@@ -2,6 +2,7 @@ import * as C from './crypto.js';
 import * as tg from './tg.js';
 import * as cache from './cache.js';
 import * as ai from './ai.js';
+import * as slides from './slideshow.js';
 
 const $ = s => document.querySelector(s);
 const MAX_SIZE = 2000 * 1024 * 1024;
@@ -337,6 +338,7 @@ function render() {
   grid.classList.toggle('selecting', selecting);
   backupInfo();
   backupOptions();
+  $('#slideshow').hidden = tab === 'trash' || (tab === 'albums' && !cwd && !smart);
   smartChips();
   $('#empty').hidden = shown.length + albums.length > 0;
   $('#empty').textContent = tab === 'trash' ? 'Sampah kosong.' : tab === 'fav' ? 'Belum ada favorit.' : 'Belum ada file.';
@@ -404,6 +406,25 @@ async function loadThumb(el) {
   const url = URL.createObjectURL(new Blob([await thumbBytes(it)], { type: 'image/jpeg' }));
   thumbUrls.set(it.id, url);
   if (el.isConnected) paint(el, url);
+}
+
+// ---- Slideshow ----
+let wakeLock;
+function startSlideshow() {
+  const chosen = selecting && selected.size ? shown.filter(i => selected.has(i.id)) : shown;
+  const list = chosen.filter(i => i.m.startsWith('image/'));
+  if (!list.length) return alert('Tidak ada foto untuk diputar di sini.');
+  slides.open(list, {
+    full: (it, alive) => fetchFile(it, undefined, alive),
+    thumb: async it => it.t ? new Blob([await thumbBytes(it)], { type: 'image/jpeg' }) : fetchFile(it)
+  }, async on => {
+    // layar tetap menyala selama slideshow
+    try {
+      if (native) await call('awake', { on });
+      else if (on) wakeLock = await navigator.wakeLock?.request('screen');
+      else await wakeLock?.release();
+    } catch {}
+  });
 }
 
 // ---- Pencarian pintar (CLIP di perangkat) ----
@@ -835,6 +856,7 @@ $('#smart-search').onclick = () => {
   if (!q) return alert('Ketik dulu yang dicari, misalnya: orang duduk baju hitam');
   smartSearch(q, ai.query(q));
 };
+$('#slideshow').onclick = startSlideshow;
 $('#open-settings').onclick = guard(showStorage);
 $('#close-settings').onclick = () => { $('#settings').hidden = true; };
 $('#search').oninput = () => { smart = null; render(); };

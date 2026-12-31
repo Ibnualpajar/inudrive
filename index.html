@@ -53,7 +53,10 @@
     </div>
   </header>
   <input id="search" type="search" placeholder="Cari foto, file, atau album">
-  <button id="smart-search">✨ Cari pintar</button>
+  <div id="tools">
+    <button id="smart-search">✨ Cari pintar</button>
+    <button id="slideshow">▶ Slideshow</button>
+  </div>
   <p id="status" hidden></p>
   <div id="smart" hidden></div>
   <p id="backup-info" hidden></p>
@@ -89,6 +92,16 @@
   <div id="stores"></div>
   <p class="note">Menghapus cache tidak menghapus file di Telegram. Semuanya akan diunduh atau dibuat lagi saat dibutuhkan.</p>
   <button id="logout">Keluar dari Telegram</button>
+</div>
+
+<div id="show" hidden>
+  <img id="ss-img" alt="">
+  <header class="ss-ui"><button id="ss-close">✕</button><span id="ss-count"></span></header>
+  <footer class="ss-ui">
+    <div><button id="ss-prev" aria-label="Sebelumnya">⏮</button><button id="ss-play" aria-label="Putar atau jeda">⏸</button><button id="ss-next" aria-label="Berikutnya">⏭</button></div>
+    <label class="speed"><input id="ss-speed" type="range" min="0.5" max="5" step="0.5"><span id="ss-value"></span></label>
+    <label><input id="ss-hd" type="checkbox"> Kualitas penuh</label>
+  </footer>
 </div>
 
 <div id="viewer" hidden>
