@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://*.web.telegram.org https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self'; img-src 'self' blob:; media-src blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="TeleDrive">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#e6e9ff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141230">
 <title>TeleDrive Web</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
@@ -51,6 +51,7 @@
     <button id="sel-all">Pilih semua</button>
     <div id="top-actions">
       <button id="select">Pilih</button>
+      <button id="rmalbum" aria-label="Hapus album"><i class="fa fa-trash-can" aria-hidden="true"></i></button>
       <button id="mkdir" aria-label="Album baru"><i class="fa fa-folder-plus" aria-hidden="true"></i></button>
       <label id="add" aria-label="Backup"><i class="fa fa-cloud-arrow-up" aria-hidden="true"></i><input id="file" type="file" multiple></label>
       <button id="open-settings" aria-label="Pengaturan"><i class="fa fa-ellipsis" aria-hidden="true"></i></button>
@@ -66,13 +67,13 @@
   <div id="report" hidden></div>
   <div id="grid"></div>
   <div class="blank"><i class="fa fa-images" aria-hidden="true"></i><p id="empty">Belum ada file.</p></div>
-  <div id="smart" hidden></div>
   <button id="ready" class="primary" hidden></button>
   <nav id="tabs">
     <button id="slideshow" class="glass round" aria-label="Slideshow"><i class="fa fa-play" aria-hidden="true"></i></button>
     <div class="glass pill">
       <button data-tab="photos"><i class="fa fa-images" aria-hidden="true"></i>Perpustakaan</button>
       <button data-tab="albums"><i class="fa fa-layer-group" aria-hidden="true"></i>Koleksi</button>
+      <button data-tab="ai"><i class="fa fa-wand-magic-sparkles" aria-hidden="true"></i>Album AI</button>
     </div>
     <button id="open-search" class="glass round" aria-label="Cari"><i class="fa fa-magnifying-glass" aria-hidden="true"></i></button>
   </nav>
@@ -85,6 +86,15 @@
     <button id="b-delete" class="t"><i class="fa fa-circle-xmark" aria-hidden="true"></i>Hapus permanen</button>
   </div>
 </main>
+
+<div id="sheet" hidden>
+  <div class="glass">
+    <p id="sh-title"></p>
+    <button id="sh-album">Hapus album saja, foto tetap ada</button>
+    <button id="sh-all">Hapus album dan pindahkan isinya ke Sampah</button>
+    <button id="sh-cancel">Batal</button>
+  </div>
+</div>
 
 <div id="settings" hidden>
   <header><button id="close-settings" aria-label="Kembali"><i class="fa fa-chevron-left" aria-hidden="true"></i></button><h1>Pengaturan</h1></header>

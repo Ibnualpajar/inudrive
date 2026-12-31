@@ -30,10 +30,10 @@ const GROUPS = [
   { title: 'Pakaian', none: ['a photo without people'], items: [
     ['Baju hitam', person('wearing black clothes')], ['Baju putih', person('wearing white clothes')],
     ['Baju merah', person('wearing red clothes')], ['Baju biru', person('wearing blue clothes')],
-    ['Jaket', person('wearing a jacket')], ['Batik', person('wearing a batik shirt')]] },
+    ['Baju hijau', person('wearing green clothes')], ['Jaket', person('wearing a jacket')], ['Jas / formal', person('wearing a formal suit')], ['Hijab', person('wearing a hijab')], ['Batik', person('wearing a batik shirt')]] },
   { title: 'Pose', none: ['a photo without people'], items: [
     ['Selfie', 'a selfie'], ['Foto grup', 'a group photo of several people'],
-    ['Duduk', person('sitting')], ['Berdiri', person('standing')]] },
+    ['Duduk', person('sitting')], ['Berdiri', person('standing')], ['Berbaring', person('lying down')], ['Melompat', person('jumping')]] },
   { title: 'Lainnya', none: ['a photo'], items: [
     ['Pemandangan', 'a photo of a landscape'], ['Pantai', 'a photo of a beach'], ['Makanan', 'a photo of food'],
     ['Kendaraan', 'a photo of a vehicle'], ['Hewan', 'a photo of an animal'], ['Dokumen', 'a photo of a paper document'],

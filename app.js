@@ -275,20 +275,22 @@ function render() {
   const inAlbum = tab === 'albums' && !!cwd;
   const inSub = ['fav', 'trash', 'recent'].includes(tab);
   const home = tab === 'albums' && !cwd && !smart && !q;
+  const aiHome = tab === 'ai' && !smart && !q;
   $('#back').hidden = !(inAlbum || smart || inSub) || selecting;
   $('#where').textContent = selecting ? `${selected.size} dipilih` : smart ? smart.label : inAlbum ? cwd.split('/').pop()
-    : { photos: 'Perpustakaan', albums: 'Koleksi', fav: 'Favorit', trash: 'Sampah', recent: 'Baru Disimpan' }[tab];
+    : { photos: 'Perpustakaan', albums: 'Koleksi', fav: 'Favorit', trash: 'Sampah', recent: 'Baru Disimpan', ai: 'Album AI' }[tab];
   $('#top-actions').hidden = selecting;
   $('#sel-cancel').hidden = !selecting;
   $('#sel-all').hidden = !selecting;
   $('#tabs').hidden = selecting;
   $('#mkdir').hidden = tab !== 'albums' || !!smart;
   $('#add').hidden = tab !== 'photos';
-  $('#select').hidden = home;
+  $('#select').hidden = home || aiHome;
+  $('#rmalbum').hidden = !(inAlbum && !smart && !q);
   $('#selbar').hidden = !selecting;
   $('#selbar').dataset.mode = tab === 'trash' ? 'trash' : 'normal';
   for (const b of $('#selbar').querySelectorAll('button')) b.disabled = !selected.size;
-  for (const b of $('#tabs').querySelectorAll('[data-tab]')) b.classList.toggle('on', (b.dataset.tab === 'photos') === (tab === 'photos'));
+  for (const b of $('#tabs').querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === (tab === 'photos' || tab === 'ai' ? tab : 'albums'));
 
   const grid = $('#grid');
   grid.replaceChildren();
@@ -312,6 +314,7 @@ function render() {
     .filter(i => q ? i.n.toLowerCase().includes(q) || i.f.toLowerCase().includes(q) : tab !== 'albums' || (cwd && i.f === cwd))
     .sort((a, b) => taken(b) - taken(a));
   if (smart) shown = smart.ids.map(id => items.find(i => i.id === id && !i.x)).filter(Boolean);
+  if (aiHome) shown = [];
   if (tab === 'recent' && !smart) shown.sort((a, b) => b.d - a.d).splice(100);
 
   let day = '', group = [];
@@ -343,16 +346,17 @@ function render() {
   for (const h of grid.querySelectorAll('.day'))
     if (selecting && h.members.every(i => selected.has(i.id))) h.dataset.check = '✓';
   grid.classList.toggle('selecting', selecting);
-  grid.classList.toggle('collections', home);
+  grid.classList.toggle('collections', home || aiHome);
   if (home) collections(grid);
+  if (aiHome) aiAlbums(grid);
   const allPicked = shown.length > 0 && shown.every(i => selected.has(i.id));
   $('#sel-all').textContent = allPicked ? 'Batal semua' : 'Pilih semua';
   $('#sel-all').disabled = !shown.length;
   backupInfo();
   backupOptions();
-  $('#slideshow').style.visibility = tab === 'trash' || home ? 'hidden' : '';
-  smartChips();
-  $('#empty').hidden = home || shown.length + albums.length > 0;
+  $('#slideshow').style.visibility = tab === 'trash' || home || aiHome ? 'hidden' : '';
+  stagger(grid);
+  $('#empty').hidden = home || aiHome || shown.length + albums.length > 0;
   $('#empty').textContent = tab === 'trash' ? 'Sampah kosong.' : tab === 'fav' ? 'Belum ada favorit.' : 'Belum ada file.';
 }
 function card(label, ic, cover, onclick) {
@@ -509,16 +513,113 @@ function smartSearch(label, spec) {
     } finally { ai.stop(); $('#stop').hidden = true; stopRequested = false; }
   })();
 }
-function smartChips() {
-  const box = $('#smart');
-  box.hidden = tab !== 'albums' || !!cwd || !!smart || selecting || !!$('#search').value.trim();
-  if (box.childElementCount) return;
-  for (const g of ai.groups) {
-    const title = document.createElement('h2'), row = document.createElement('div');
-    title.textContent = g.title;
-    row.append(...g.labels.map(l => userButton(l, () => smartSearch(l, ai.category(l)))));
-    box.append(title, row);
+// ---- Album AI: dikelompokkan otomatis dari vektor foto ----
+let promptVecs = null, aiAttempt = -1;
+const allPrompts = () => [...new Set(ai.groups.flatMap(g => g.labels.flatMap(l => ai.category(l).prompts)))];
+const unindexed = () => items.filter(i => i.t && !i.x && !vectors.has(i.id));
+async function readIndex() {
+  for (const it of unindexed()) {
+    try {
+      const saved = await cache.get(`vec:${driveId}:${it.id}`);
+      if (saved) vectors.set(it.id, Float32Array.from(await C.openText(key, saved)));
+    } catch (e) { console.warn(e); }
   }
+  const p = await cache.get('aiprompts');
+  if (p && p.list.join('|') === allPrompts().join('|')) promptVecs = new Map(p.list.map((t, i) => [t, Float32Array.from(p.vecs[i])]));
+}
+function analyze() {
+  exclusive(async () => {
+  stopRequested = false;
+  $('#stop').hidden = false;
+  try {
+    status('Menyiapkan AI…');
+    ai.start(p => status(`Mengunduh model AI (${p.file.split('/').pop()}) ${p.progress}%`));
+    await buildIndex();
+    if (!promptVecs && !stopRequested) {
+      status('Menyusun album…');
+      const list = allPrompts(), vecs = await ai.texts(list);
+      promptVecs = new Map(list.map((t, i) => [t, vecs[i]]));
+      await cache.set('aiprompts', { list, vecs: vecs.map(v => Array.from(v)) });
+    }
+    localStorage.setItem(`td_ai_${profile}`, '1');
+  } finally { ai.stop(); $('#stop').hidden = true; stopRequested = false; render(); }
+})();
+}
+async function openAi() {
+  await readIndex();
+  if (tab !== 'ai') return;
+  render();
+  // Setelah pernah dipakai, foto baru dianalisis sendiri
+  const todo = unindexed().length;
+  if (localStorage.getItem(`td_ai_${profile}`) && !busy && todo !== aiAttempt && (todo || !promptVecs)) {
+    aiAttempt = todo;
+    analyze();
+  }
+}
+function aiAlbums(grid) {
+  const live = new Map(items.filter(i => !i.x && i.t).map(i => [i.id, i]));
+  const known = [...vectors].filter(([id]) => live.has(id));
+  let found = 0;
+  if (promptVecs) for (const g of ai.groups) {
+    const cards = [];
+    for (const label of g.labels) {
+      const spec = ai.category(label);
+      const ids = ai.rank(known, spec.prompts.map(p => promptVecs.get(p)), spec.min);
+      if (!ids.length) continue;
+      const c = card(label, 'wand-magic-sparkles', live.get(ids[0]), () => { smart = { label, ids }; render(); });
+      c.append(el('small', '', String(ids.length)));
+      cards.push(c);
+    }
+    if (!cards.length) continue;
+    found += cards.length;
+    const row = el('div', 'row');
+    row.append(...cards);
+    grid.append(el('h2', '', g.title), row);
+  }
+  const todo = unindexed().length;
+  if (todo || !promptVecs) {
+    const box = el('div', 'panel');
+    box.append(el('p', '', live.size
+      ? `${todo} foto belum dianalisis. Analisis berjalan di HP; pertama kali mengunduh model AI sekitar 150 MB, sebaiknya pakai Wi-Fi.`
+      : 'Belum ada foto untuk dianalisis.'));
+    if (live.size) box.append(userButton('Analisis foto', () => analyze(), 'wand-magic-sparkles'));
+    grid.append(box);
+  } else if (!found) grid.append(el('p', 'panel', 'Belum ada foto yang cocok dengan kategori mana pun.'));
+}
+
+// ---- Hapus album ----
+async function removeAlbum(path, withItems) {
+  const inside = p => p === path || p.startsWith(path + '/');
+  const list = items.filter(i => inside(i.f));
+  await update(list, it => withItems ? { x: it.x || Date.now() } : { f: '' });
+  const marks = dirs.filter(d => inside(d.path));
+  if (marks.length) await tg.remove(marks.map(d => d.id));
+  dirs = dirs.filter(d => !marks.includes(d));
+  cwd = parent(path);
+  render();
+}
+$('#rmalbum').onclick = () => {
+  $('#sh-title').textContent = `Hapus album "${cwd.split('/').pop()}"? Sub-album ikut terhapus.`;
+  $('#sheet').hidden = false;
+};
+const closeSheet = () => { $('#sheet').hidden = true; };
+$('#sh-cancel').onclick = closeSheet;
+$('#sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
+for (const [id, withItems] of [['#sh-album', false], ['#sh-all', true]]) {
+  $(id).onclick = () => { closeSheet(); exclusive(removeAlbum)(cwd, withItems); };
+}
+
+// iOS baru menampilkan efek :active kalau ada pendengar sentuhan
+document.addEventListener('touchstart', () => {}, { passive: true });
+let lastView = '';
+function stagger(grid) {
+  const view = [tab, cwd, smart?.label].join('|');
+  const nodes = grid.querySelectorAll('.tile:not(.cover), .card, .album, .day, h2, .panel');
+  const fresh = view !== lastView && nodes.length > 0;
+  grid.classList.toggle('enter', fresh);
+  if (!fresh) return;
+  lastView = view;
+  nodes.forEach((n, i) => n.style.setProperty('--i', Math.min(i, 18)));
 }
 
 // ---- Penyimpanan di HP ----
@@ -937,6 +1038,7 @@ $('#tabs').onclick = e => {
   closeSearch();
   tab = b.dataset.tab; cwd = ''; smart = null; $('#search').value = '';
   render(); scrollTo(0, 0);
+  if (tab === 'ai') openAi();
 };
 $('#file').onchange = e => {
   const files = [...e.target.files];
