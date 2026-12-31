@@ -701,6 +701,15 @@ async function autoBackup() {
   if (await networkOk()) return backupGallery();
   status('Backup otomatis menunggu Wi-Fi (kalau Wi-Fi aktif, pasang IPA versi terbaru).');
 }
+// Kembali ke app: cek galeri lagi dan lanjutkan backup otomatis
+let resuming = false;
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || resuming || busy) return;
+  if (!native || !key || $('#drive').hidden || !option('auto')) return;
+  resuming = true;
+  try { await scan(); await autoBackup(); }
+  finally { resuming = false; }
+});
 function backupOptions() {
   const box = $('#backup-options');
   box.hidden = !native;
