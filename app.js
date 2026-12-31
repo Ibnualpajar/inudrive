@@ -1,11 +1,13 @@
 import * as C from './crypto.js';
 import * as tg from './tg.js';
 import * as cache from './cache.js';
+import * as ai from './ai.js';
 
 const $ = s => document.querySelector(s);
 const MAX_SIZE = 2000 * 1024 * 1024;
 let key, items = [], dirs = [], cwd = '', thumbUrls = new Map(), current = null;
-let driveId, stopRequested = false;
+let driveId, stopRequested = false, smart = null;
+const vectors = new Map();
 let profile = '', tab = 'photos', selecting = false, shown = [];
 const selected = new Set();
 const screen = id => document.querySelectorAll('.screen').forEach(e => e.hidden = e.id !== id);
@@ -268,8 +270,8 @@ function el(tag, cls, text) {
 function render() {
   const q = $('#search').value.trim().toLowerCase();
   const inAlbum = tab === 'albums' && !!cwd;
-  $('#back').hidden = !inAlbum || selecting;
-  $('#where').textContent = selecting ? `${selected.size} dipilih` : inAlbum ? cwd.split('/').pop()
+  $('#back').hidden = !(inAlbum || smart) || selecting;
+  $('#where').textContent = selecting ? `${selected.size} dipilih` : smart ? `✨ ${smart.label}` : inAlbum ? cwd.split('/').pop()
     : { photos: profile, albums: 'Album', fav: 'Favorit', trash: 'Sampah' }[tab];
   $('#top-actions').hidden = selecting;
   $('#sel-cancel').hidden = !selecting;
@@ -302,11 +304,12 @@ function render() {
     .filter(i => tab !== 'fav' || i.v)
     .filter(i => q ? i.n.toLowerCase().includes(q) || i.f.toLowerCase().includes(q) : tab !== 'albums' || (cwd && i.f === cwd))
     .sort((a, b) => taken(b) - taken(a));
+  if (smart) shown = smart.ids.map(id => items.find(i => i.id === id && !i.x)).filter(Boolean);
 
   let day = '', group = [];
   for (const it of shown) {
     const label = dayLabel(taken(it));
-    if (label !== day) {
+    if (!smart && label !== day) {
       day = label;
       const members = group = [];
       const head = el('button', 'day', label);
@@ -334,6 +337,7 @@ function render() {
   grid.classList.toggle('selecting', selecting);
   backupInfo();
   backupOptions();
+  smartChips();
   $('#empty').hidden = shown.length + albums.length > 0;
   $('#empty').textContent = tab === 'trash' ? 'Sampah kosong.' : tab === 'fav' ? 'Belum ada favorit.' : 'Belum ada file.';
 }
@@ -376,9 +380,7 @@ const observer = new IntersectionObserver(es => es.forEach(e => {
   queue = queue.then(() => loadThumb(e.target)).catch(console.warn);
 }), { rootMargin: '200px' });
 
-async function loadThumb(el) {
-  const it = el.item;
-  if (!el.isConnected) return;
+async function thumbBytes(it) {
   const name = `thumb:${driveId}:${it.id}`;
   let buf = await cache.get(name);
   if (!buf) {
@@ -394,10 +396,91 @@ async function loadThumb(el) {
     if (have < it.t) throw new Error('Thumbnail tidak lengkap');
     await cache.set(name, buf);
   }
-  const plain = await C.openBlock(key, C.unb64(it.p), 0, buf);
-  const url = URL.createObjectURL(new Blob([plain], { type: 'image/jpeg' }));
+  return C.openBlock(key, C.unb64(it.p), 0, buf);
+}
+async function loadThumb(el) {
+  const it = el.item;
+  if (!el.isConnected) return;
+  const url = URL.createObjectURL(new Blob([await thumbBytes(it)], { type: 'image/jpeg' }));
   thumbUrls.set(it.id, url);
   if (el.isConnected) paint(el, url);
+}
+
+// ---- Pencarian pintar (CLIP di perangkat) ----
+async function buildIndex() {
+  const todo = items.filter(i => i.t && !i.x && !vectors.has(i.id));
+  let failed = 0;
+  for (const [n, it] of todo.entries()) {
+    if (stopRequested) break;
+    status(`Menganalisis foto ${n + 1}/${todo.length}`);
+    const name = `vec:${driveId}:${it.id}`;
+    try {
+      const saved = await cache.get(name);
+      if (saved) { vectors.set(it.id, Float32Array.from(await C.openText(key, saved))); continue; }
+      const v = await ai.image(await thumbBytes(it));
+      vectors.set(it.id, v);
+      await cache.set(name, await C.sealText(key, Array.from(v, x => +x.toFixed(5))));
+    } catch (e) {
+      console.error(e);
+      if (++failed >= 3) throw e; // model tidak bisa dimuat
+    }
+  }
+}
+function smartSearch(label, spec) {
+  exclusive(async () => {
+    stopRequested = false;
+    $('#stop').hidden = false;
+    try {
+      status('Menyiapkan AI…');
+      ai.start(p => status(`Mengunduh model AI (${p.file.split('/').pop()}) ${p.progress}%`));
+      await buildIndex();
+      status('Mencari…');
+      const ids = ai.rank(vectors, await ai.texts(spec.prompts), spec.min);
+      smart = { label, ids };
+      tab = 'photos';
+      render();
+      scrollTo(0, 0);
+    } finally { ai.stop(); $('#stop').hidden = true; stopRequested = false; }
+  })();
+}
+function smartChips() {
+  const box = $('#smart');
+  box.hidden = tab !== 'albums' || !!cwd || selecting;
+  if (box.childElementCount) return;
+  for (const g of ai.groups) {
+    const title = document.createElement('h2'), row = document.createElement('div');
+    title.textContent = `✨ ${g.title}`;
+    row.append(...g.labels.map(l => userButton(l, () => smartSearch(l, ai.category(l)))));
+    box.append(title, row);
+  }
+}
+
+// ---- Penyimpanan di HP ----
+const STORES = [
+  ['Thumbnail', () => cache.size('thumb:'), async () => { await cache.remove('thumb:'); thumbUrls.forEach(URL.revokeObjectURL); thumbUrls.clear(); }],
+  ['Daftar file', async () => await cache.size('list:') + await cache.size('locks'), async () => { await cache.remove('list:'); await cache.del('locks'); }],
+  ['Indeks AI', () => cache.size('vec:'), async () => { await cache.remove('vec:'); vectors.clear(); }],
+  ['Model AI', () => cache.storageSize(n => n.startsWith('transformers')), () => cache.storageRemove(n => n.startsWith('transformers'))],
+  ['Berkas aplikasi', () => cache.storageSize(n => n.startsWith('teledrive')), () => cache.storageRemove(n => n.startsWith('teledrive'))]
+];
+async function showStorage() {
+  $('#settings').hidden = false;
+  $('#storage-total').textContent = 'Menghitung…';
+  $('#stores').replaceChildren();
+  let total = 0;
+  const rows = [];
+  for (const [name, measure, clear] of STORES) {
+    const bytes = await measure();
+    total += bytes;
+    const row = document.createElement('div'), label = document.createElement('span');
+    label.textContent = `${name}: ${fmt(bytes)}`;
+    const b = userButton('Hapus', exclusive(async () => { await clear(); render(); await showStorage(); }));
+    b.disabled = !bytes;
+    row.append(label, b);
+    rows.push(row);
+  }
+  $('#stores').replaceChildren(...rows);
+  $('#storage-total').textContent = `Total cache: ${fmt(total)}`;
 }
 
 async function makeThumb(file) {
@@ -666,7 +749,7 @@ async function destroy(list) {
     const part = list.slice(i, i + 100);
     status(`Menghapus ${i + part.length}/${list.length}`);
     await tg.remove(part.map(x => x.id));
-    part.forEach(x => cache.del(`thumb:${driveId}:${x.id}`));
+    part.forEach(x => { cache.del(`thumb:${driveId}:${x.id}`); cache.del(`vec:${driveId}:${x.id}`); vectors.delete(x.id); });
     items = items.filter(x => !part.includes(x));
     render();
   }
@@ -743,14 +826,24 @@ $('#backup-options').onchange = e => {
   if (e.target.dataset.option === 'auto' && e.target.checked && !busy) guard(autoBackup)();
 };
 $('#stop').onclick = () => { stopRequested = true; $('#stop').hidden = true; };
-$('#back').onclick = () => { cwd = parent(cwd); render(); };
-$('#search').oninput = render;
+$('#back').onclick = () => {
+  if (smart) { smart = null; $('#search').value = ''; } else cwd = parent(cwd);
+  render();
+};
+$('#smart-search').onclick = () => {
+  const q = $('#search').value.trim();
+  if (!q) return alert('Ketik dulu yang dicari, misalnya: orang duduk baju hitam');
+  smartSearch(q, ai.query(q));
+};
+$('#open-settings').onclick = guard(showStorage);
+$('#close-settings').onclick = () => { $('#settings').hidden = true; };
+$('#search').oninput = () => { smart = null; render(); };
 $('#select').onclick = () => { selecting = true; render(); };
 $('#sel-cancel').onclick = stopSelect;
 $('#tabs').onclick = e => {
   const b = e.target.closest('button');
   if (!b) return;
-  tab = b.dataset.tab; cwd = ''; $('#search').value = '';
+  tab = b.dataset.tab; cwd = ''; smart = null; $('#search').value = '';
   render(); scrollTo(0, 0);
 };
 $('#file').onchange = e => {
@@ -767,6 +860,7 @@ $('#logout').onclick = $('#a-logout').onclick = guard(async () => {
   if (!confirm('Keluar dari akun Telegram di perangkat ini?')) return;
   await tg.logout();
   await cache.clear();
+  await cache.storageRemove(() => true);
   localStorage.clear();
   location.reload();
 });

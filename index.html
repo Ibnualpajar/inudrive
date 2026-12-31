@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://*.web.telegram.org; img-src 'self' blob:; media-src blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://*.web.telegram.org https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self'; img-src 'self' blob:; media-src blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="TeleDrive">
 <meta name="theme-color" content="#111418">
@@ -49,11 +49,13 @@
       <button id="select">Pilih</button>
       <button id="reload" aria-label="Muat ulang">↻</button>
       <button id="switch" aria-label="Kunci">🔒</button>
-      <button id="logout">Keluar</button>
+      <button id="open-settings" aria-label="Pengaturan">⚙️</button>
     </div>
   </header>
   <input id="search" type="search" placeholder="Cari foto, file, atau album">
+  <button id="smart-search">✨ Cari pintar</button>
   <p id="status" hidden></p>
+  <div id="smart" hidden></div>
   <p id="backup-info" hidden></p>
   <div id="backup-options" hidden>
     <label><input type="checkbox" data-option="auto"> Backup otomatis saat dibuka</label>
@@ -80,6 +82,14 @@
     <button id="b-delete" class="t"><i>❌</i>Hapus permanen</button>
   </div>
 </main>
+
+<div id="settings" hidden>
+  <header><button id="close-settings">‹</button><h1>Penyimpanan di HP</h1></header>
+  <p id="storage-total"></p>
+  <div id="stores"></div>
+  <p class="note">Menghapus cache tidak menghapus file di Telegram. Semuanya akan diunduh atau dibuat lagi saat dibutuhkan.</p>
+  <button id="logout">Keluar dari Telegram</button>
+</div>
 
 <div id="viewer" hidden>
   <header><button id="v-close">‹</button><span id="v-name"></span></header>

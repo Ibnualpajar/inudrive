@@ -22,4 +22,7 @@ Drive pribadi di channel Telegram. File dienkripsi (AES-256-GCM) di perangkat se
 - Maksimal 2000 MB per file. Unggahan berhenti kalau app ditinggalkan.
 - Format enkripsinya tidak kompatibel dengan TeleDrive asli.
 
+`ai-vendor.js` dan `ort-wasm-*` adalah Transformers.js (Apache-2.0) serta ONNX Runtime (MIT).
+Model CLIP diunduh dari huggingface.co saat pertama dipakai.
+
 `vendor.js` dan `mtcute.wasm` adalah library mtcute (@mtcute/web 0.32.9, lisensi MIT).
